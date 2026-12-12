@@ -1,0 +1,277 @@
+// 管理 API /api/*，ADMIN_TOKEN Bearer 鉴权。
+// Cookie 只进不出：更新接口校验登录态后加密存 D1，状态接口只回是否有效/昵称。
+
+import { BiliClient } from "./bili.ts";
+import { regenerateRss } from "./rss.ts";
+import {
+  hasBiliCookie,
+  loadBiliCookie,
+  saveBiliCookie,
+  setSetting,
+} from "./store.ts";
+import { dispatchSync } from "./sync.ts";
+import type { Env, SourceRow, SourceType } from "./types.ts";
+import { storageMode } from "./types.ts";
+import { deriveToken, nowSeconds, parseUpInput, randomId, timingSafeEqual } from "./util.ts";
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8" },
+  });
+}
+
+export function isAdmin(req: Request, env: Env): boolean {
+  const auth = req.headers.get("Authorization") ?? "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  return token.length > 0 && timingSafeEqual(token, env.ADMIN_TOKEN);
+}
+
+async function sourceView(env: Env, source: SourceRow, origin: string) {
+  const token = await deriveToken(env.TOKEN_SECRET, source.id, source.token_version);
+  return {
+    ...source,
+    rssUrl: `${origin}/rss/${source.id}/${token}.xml`,
+  };
+}
+
+export async function handleApi(
+  req: Request,
+  env: Env,
+  url: URL,
+): Promise<Response> {
+  if (!isAdmin(req, env)) return json({ error: "未授权" }, 401);
+  const origin = url.origin;
+  // 记录公开 origin，供 Workflow 同步后预生成 RSS 缓存
+  await setSetting(env, "public_origin", origin);
+
+  const path = url.pathname;
+  const method = req.method;
+
+  try {
+    if (path === "/api/stats" && method === "GET") {
+      const sources = await env.DB.prepare(
+        `SELECT type, COUNT(*) AS n FROM sources GROUP BY type`,
+      ).all<{ type: string; n: number }>();
+      const episodes = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM episodes",
+      ).first<{ n: number }>();
+      const audio = await env.DB.prepare(
+        `SELECT status, COUNT(*) AS n, COALESCE(SUM(size),0) AS bytes
+         FROM audio GROUP BY status`,
+      ).all<{ status: string; n: number; bytes: number }>();
+      const cached = await env.DB.prepare(
+        `SELECT COALESCE(SUM(size),0) AS bytes, COUNT(*) AS n
+         FROM audio WHERE cached = 1 AND status = 'ready'`,
+      ).first<{ bytes: number; n: number }>();
+      const kv = await env.DB.prepare(
+        `SELECT COALESCE(SUM(size),0) AS bytes, COUNT(*) AS n
+         FROM audio WHERE cached = 1 AND status = 'ready' AND storage = 'kv'`,
+      ).first<{ bytes: number; n: number }>();
+      const lastRun = await env.DB.prepare(
+        "SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT 1",
+      ).first();
+      return json({
+        storageMode: storageMode(env),
+        sourcesByType: Object.fromEntries(
+          sources.results.map((r) => [r.type, r.n]),
+        ),
+        episodeCount: episodes?.n ?? 0,
+        audioByStatus: audio.results,
+        cachedBytes: cached?.bytes ?? 0,
+        cachedCount: cached?.n ?? 0,
+        kvUsedBytes: kv?.bytes ?? 0,
+        kvCachedCount: kv?.n ?? 0,
+        kvCapacityBytes: 900 * 1024 * 1024,
+        lastSyncRun: lastRun,
+        cookieSet: await hasBiliCookie(env),
+      });
+    }
+
+    if (path === "/api/sources" && method === "GET") {
+      const { results } = await env.DB.prepare(
+        "SELECT * FROM sources ORDER BY created_at ASC",
+      ).all<SourceRow>();
+      const views = [];
+      for (const s of results) views.push(await sourceView(env, s, origin));
+      return json({ sources: views });
+    }
+
+    if (path === "/api/sources" && method === "POST") {
+      const body = (await req.json()) as {
+        type?: SourceType;
+        input?: string;
+        title?: string;
+      };
+      const type = body.type;
+      if (type !== "up" && type !== "fav" && type !== "watchlater") {
+        return json({ error: "type 必须是 up/fav/watchlater" }, 400);
+      }
+      let externalId = "";
+      let title = body.title?.trim() ?? "";
+      let cover = "";
+      const cookie = await loadBiliCookie(env);
+      const bili = new BiliClient(env, cookie);
+
+      if (type === "up") {
+        const uid = parseUpInput(body.input ?? "");
+        if (!uid) return json({ error: "无法识别 UID，请输入 UID 或 UP 主主页 URL" }, 400);
+        externalId = uid;
+        try {
+          const info = await bili.upInfo(uid);
+          title = title || info.name;
+          cover = info.face;
+        } catch {
+          // Workers 出口可能被 B 站 412 风控；添加源不依赖昵称拉取，
+          // 同步成功后由视频列表补标题（或用户在后台改名）。
+          title = title || `UP ${uid}`;
+        }
+      } else if (type === "fav") {
+        externalId = (body.input ?? "").trim();
+        if (!/^\d+$/.test(externalId)) {
+          return json({ error: "收藏夹 ID 必须是数字，可先在后台拉取收藏夹列表" }, 400);
+        }
+        title = title || `收藏夹 ${externalId}`;
+      } else {
+        externalId = "watchlater";
+        title = title || "稍后再看";
+      }
+
+      const id = randomId();
+      try {
+        await env.DB.prepare(
+          `INSERT INTO sources (id, type, external_id, title, cover, enabled, token_version, created_at)
+           VALUES (?, ?, ?, ?, ?, 1, 1, ?)`,
+        )
+          .bind(id, type, externalId, title, cover, nowSeconds())
+          .run();
+      } catch {
+        return json({ error: "该订阅源已存在" }, 409);
+      }
+      const source = await env.DB.prepare("SELECT * FROM sources WHERE id = ?")
+        .bind(id)
+        .first<SourceRow>();
+      return json({ source: await sourceView(env, source!, origin) }, 201);
+    }
+
+    const sourceMatch = /^\/api\/sources\/([A-Za-z0-9]+)(\/.*)?$/.exec(path);
+    if (sourceMatch) {
+      const [, id, sub] = sourceMatch;
+      const source = await env.DB.prepare("SELECT * FROM sources WHERE id = ?")
+        .bind(id)
+        .first<SourceRow>();
+      if (!source) return json({ error: "订阅源不存在" }, 404);
+
+      if (!sub && method === "PATCH") {
+        const body = (await req.json()) as { enabled?: boolean; title?: string };
+        await env.DB.prepare(
+          "UPDATE sources SET enabled = ?, title = ? WHERE id = ?",
+        )
+          .bind(
+            body.enabled === undefined ? source.enabled : body.enabled ? 1 : 0,
+            body.title?.trim() || source.title,
+            id,
+          )
+          .run();
+        const fresh = await env.DB.prepare("SELECT * FROM sources WHERE id = ?")
+          .bind(id)
+          .first<SourceRow>();
+        return json({ source: await sourceView(env, fresh!, origin) });
+      }
+      if (!sub && method === "DELETE") {
+        // 只删源与关联，节目元数据保留（30 天策略/其他源共享）
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM rss_cache WHERE source_id = ?").bind(id),
+          env.DB.prepare("DELETE FROM source_episodes WHERE source_id = ?").bind(id),
+          env.DB.prepare("DELETE FROM sources WHERE id = ?").bind(id),
+        ]);
+        return json({ ok: true });
+      }
+      if (sub === "/rotate-token" && method === "POST") {
+        await env.DB.prepare(
+          "UPDATE sources SET token_version = token_version + 1 WHERE id = ?",
+        )
+          .bind(id)
+          .run();
+        const fresh = await env.DB.prepare("SELECT * FROM sources WHERE id = ?")
+          .bind(id)
+          .first<SourceRow>();
+        await regenerateRss(env, fresh!, origin);
+        return json({ source: await sourceView(env, fresh!, origin) });
+      }
+      if (sub === "/sync" && method === "POST") {
+        const instanceId = await dispatchSync(env, {
+          trigger: "manual",
+          sourceId: id,
+        });
+        return json({ ok: true, workflowInstanceId: instanceId });
+      }
+    }
+
+    if (path === "/api/sync" && method === "POST") {
+      const instanceId = await dispatchSync(env, { trigger: "manual" });
+      return json({ ok: true, workflowInstanceId: instanceId });
+    }
+
+    if (path === "/api/episodes" && method === "GET") {
+      const sourceId = url.searchParams.get("sourceId");
+      const limit = Math.min(Number(url.searchParams.get("limit") ?? 50), 200);
+      const base = `SELECT e.*, a.id AS audio_id, a.status AS audio_status,
+                     a.size, a.storage, a.cached, a.fetched_at, a.expires_at,
+                     a.error AS audio_error
+                   FROM episodes e LEFT JOIN audio a ON a.episode_id = e.id`;
+      const stmt = sourceId
+        ? env.DB.prepare(
+            `${base} JOIN source_episodes se ON se.episode_id = e.id
+             WHERE se.source_id = ? ORDER BY e.pubdate DESC LIMIT ?`,
+          ).bind(sourceId, limit)
+        : env.DB.prepare(`${base} ORDER BY e.pubdate DESC LIMIT ?`).bind(limit);
+      const { results } = await stmt.all();
+      return json({ episodes: results });
+    }
+
+    if (path === "/api/fav-folders" && method === "GET") {
+      const cookie = await loadBiliCookie(env);
+      if (!cookie) return json({ error: "未设置 B 站 Cookie" }, 400);
+      const bili = new BiliClient(env, cookie);
+      const login = await bili.checkLogin();
+      if (!login.loggedIn || !login.mid) {
+        return json({ error: "Cookie 已失效，请更新" }, 400);
+      }
+      const folders = await bili.favoriteFolders(login.mid);
+      return json({ folders });
+    }
+
+    if (path === "/api/cookie" && method === "POST") {
+      const body = (await req.json()) as { cookie?: string };
+      const cookie = body.cookie?.trim();
+      if (!cookie) return json({ error: "Cookie 为空" }, 400);
+      const bili = new BiliClient(env, cookie);
+      const login = await bili.checkLogin();
+      if (!login.loggedIn) {
+        return json({ error: "Cookie 校验失败（未登录），未保存" }, 400);
+      }
+      await saveBiliCookie(env, cookie);
+      return json({ ok: true, uname: login.uname });
+    }
+
+    if (path === "/api/cookie/status" && method === "GET") {
+      const cookie = await loadBiliCookie(env);
+      if (!cookie) return json({ set: false, valid: false, uname: null });
+      const bili = new BiliClient(env, cookie);
+      const login = await bili.checkLogin();
+      return json({ set: true, valid: login.loggedIn, uname: login.uname });
+    }
+
+    if (path === "/api/sync-runs" && method === "GET") {
+      const { results } = await env.DB.prepare(
+        "SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT 20",
+      ).all();
+      return json({ runs: results });
+    }
+
+    return json({ error: "接口不存在" }, 404);
+  } catch (e) {
+    return json({ error: (e as Error).message.slice(0, 500) }, 500);
+  }
+}

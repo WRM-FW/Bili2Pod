@@ -1,0 +1,193 @@
+// 通用工具：token 派生、Range 解析、过期判定、XML 转义、Cookie 加解密。
+// 本模块不依赖 Workers 专有 API（仅 Web Crypto），可在 Node 中单测。
+
+export const RETENTION_DAYS = 30;
+export const DAY_SECONDS = 86400;
+
+export function nowSeconds(): number {
+  return Math.floor(Date.now() / 1000);
+}
+
+export function randomId(): string {
+  return crypto.randomUUID().replace(/-/g, "").slice(0, 20);
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64.replace(/-/g, "+").replace(/_/g, "/"));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/**
+ * RSS/音频访问 token：HMAC-SHA256(TOKEN_SECRET, `${sourceId}:${tokenVersion}`)
+ * 撤销 = 递增 sources.token_version，旧链接立即失效。
+ */
+export async function deriveToken(
+  secret: string,
+  sourceId: string,
+  tokenVersion: number,
+): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(`${sourceId}:${tokenVersion}`),
+  );
+  return bytesToBase64Url(new Uint8Array(sig)).slice(0, 32);
+}
+
+/** 常量时间字符串比较（长度不同直接 false，token 长度固定） */
+export function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+export interface ParsedRange {
+  start: number;
+  end: number; // 含端点
+}
+
+/**
+ * 解析单段 Range 头。返回 null 表示无 Range 或不可满足/格式非法，
+ * 调用方区分：无头 -> 200 全量；有头但返回 null -> 416。
+ */
+export function parseRange(
+  header: string | null,
+  totalSize: number,
+): ParsedRange | null {
+  if (!header || totalSize <= 0) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m) return null;
+  const [, startStr, endStr] = m;
+  if (startStr === "" && endStr === "") return null;
+  let start: number;
+  let end: number;
+  if (startStr === "") {
+    // 后缀区间 bytes=-N
+    const suffix = Number(endStr);
+    if (suffix <= 0) return null;
+    start = Math.max(0, totalSize - suffix);
+    end = totalSize - 1;
+  } else {
+    start = Number(startStr);
+    end = endStr === "" ? totalSize - 1 : Math.min(Number(endStr), totalSize - 1);
+  }
+  if (start > end || start >= totalSize) return null;
+  return { start, end };
+}
+
+export function isExpired(expiresAt: number | null, now: number): boolean {
+  return expiresAt !== null && now >= expiresAt;
+}
+
+export function expiresAtFrom(fetchedAt: number): number {
+  return fetchedAt + RETENTION_DAYS * DAY_SECONDS;
+}
+
+export function escapeXml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+/** "02:07" / "1:02:03" -> 秒；非法返回 0 */
+export function parseDurationString(s: string | undefined | null): number {
+  if (!s) return 0;
+  const parts = s.split(":").map((p) => Number(p));
+  if (parts.some((n) => Number.isNaN(n))) return 0;
+  return parts.reduce((acc, n) => acc * 60 + n, 0);
+}
+
+/** 秒 -> iTunes duration "HH:MM:SS" 或 "MM:SS" */
+export function formatDuration(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const mm = h > 0 ? String(m).padStart(2, "0") : String(m);
+  const ss = String(sec).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+// ---- B 站 Cookie 的 AES-GCM 加解密（ENCRYPTION_KEY 为 32 字节 base64） ----
+
+async function importAesKey(keyBase64: string): Promise<CryptoKey> {
+  const raw = base64ToBytes(keyBase64);
+  if (raw.length !== 32) {
+    throw new Error("ENCRYPTION_KEY 必须是 32 字节的 base64");
+  }
+  return crypto.subtle.importKey("raw", raw as BufferSource, "AES-GCM", false, [
+    "encrypt",
+    "decrypt",
+  ]);
+}
+
+/** 返回 base64(iv || ciphertext) */
+export async function encryptText(
+  keyBase64: string,
+  plaintext: string,
+): Promise<string> {
+  const key = await importAesKey(keyBase64);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv: iv as BufferSource },
+    key,
+    new TextEncoder().encode(plaintext),
+  );
+  const combined = new Uint8Array(iv.length + cipher.byteLength);
+  combined.set(iv, 0);
+  combined.set(new Uint8Array(cipher), iv.length);
+  let bin = "";
+  for (const b of combined) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+export async function decryptText(
+  keyBase64: string,
+  encoded: string,
+): Promise<string> {
+  const key = await importAesKey(keyBase64);
+  const combined = base64ToBytes(encoded);
+  const iv = combined.slice(0, 12);
+  const cipher = combined.slice(12);
+  const plain = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: iv as BufferSource },
+    key,
+    cipher as BufferSource,
+  );
+  return new TextDecoder().decode(plain);
+}
+
+/** 从 UP 主主页 URL 或纯数字提取 UID */
+export function parseUpInput(input: string): string | null {
+  const trimmed = input.trim();
+  if (/^\d+$/.test(trimmed)) return trimmed;
+  const m = /space\.bilibili\.com\/(\d+)/.exec(trimmed);
+  return m ? m[1] : null;
+}
+
+/**
+ * KV 缓存优先级（数字越小越先缓存）：收藏夹/稍后再看是用户主动留存内容，
+ * 优先于 UP 源新节目占用有限的 1GB KV 空间。
+ */
+export function cachePriorityForSourceType(type: string): number {
+  return type === "fav" || type === "watchlater" ? 0 : 1;
+}

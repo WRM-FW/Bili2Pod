@@ -1,0 +1,7 @@
+# 本地开发复制为 .dev.vars 并填真实值；生产用 wrangler secret put 设置同名 Secret。
+# .dev.vars 已被 .gitignore 忽略，切勿提交真实值。
+ADMIN_TOKEN=replace-with-long-random-token
+TOKEN_SECRET=replace-with-long-random-secret
+# 32 字节随机数的 base64，用于 AES-GCM 加密 D1 中保存的 B 站 Cookie
+# 生成：openssl rand -base64 32
+ENCRYPTION_KEY=replace-with-base64-32-bytes
