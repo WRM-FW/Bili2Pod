@@ -1,0 +1,25 @@
+name: bili2pod-sync
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: bili2pod-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Fetch Bilibili and ingest to Worker
+        env:
+          BILI_COOKIE: ${{ secrets.BILI_COOKIE }}
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+          WORKER_BASE: https://bili2pod.opveesv.workers.dev
+        run: node scripts/fetch.mjs
