@@ -80,23 +80,30 @@ npx wrangler r2 bucket create bili2pod-audio
 
 ### 2. 设置 Worker Secrets
 
-以下三个 Secret 只通过 Wrangler 设置，不要写进代码、配置文件或 Git：
+以下 Secret 只通过 Wrangler 设置，不要写进代码、配置文件或 Git：
 
 ```bash
 npx wrangler secret put ADMIN_TOKEN       # 后台登录令牌，自行生成足够长的随机字符串
 npx wrangler secret put TOKEN_SECRET      # RSS token 派生密钥，另一串长随机字符串
 npx wrangler secret put ENCRYPTION_KEY    # 32 字节随机数的 base64，例如 openssl rand -base64 32 的输出
+npx wrangler secret put OWNER_EMAIL       # 可选，RSS 中 itunes:owner 的邮箱
 ```
 
 | Secret | 用途 |
 |---|---|
 | `ADMIN_TOKEN` | 管理后台登录与管理 API 鉴权；GitHub Actions 的 `INGEST_TOKEN` 填同一个值 |
 | `TOKEN_SECRET` | 派生每个订阅源的 RSS/音频访问 token；更换后所有旧 RSS 地址失效 |
-| `ENCRYPTION_KEY` | AES-GCM 加密 D1 中保存的 B 站 Cookie；丢失或更换后已保存的 Cookie 无法解密，需重新填写 |
+| `ENCRYPTION_KEY` | AES-GCM 加密 D1 中保存的 B 站 Cookie 和 GitHub Token；丢失或更换后已保存的 Cookie 与 Token 无法解密，需重新填写 |
+| `OWNER_EMAIL` | 可选，写入 RSS 的 `itunes:owner` 邮箱，Apple Podcasts 建议填写 |
+
+另有一个非 Secret 的变量 `PUBLIC_ORIGIN`，在 `wrangler.toml` 中设置（见下一步），用于固定 RSS 内链域名。
 
 ### 3. 部署 Worker 并绑定自定义域名
 
+仓库不包含二进制封面资产，部署前先生成默认封面与图标：
+
 ```bash
+python3 scripts/make-cover.py   # 生成 public/podcast-cover.jpg、favicon.jpg、apple-touch-icon.jpg
 npx wrangler deploy
 ```
 
@@ -129,7 +136,7 @@ Cookie 和 token 只放在 Secrets 中，不要提交到仓库，也不要出现
    - **UP 主**：输入 UID 或 UP 主主页 URL。
    - **收藏夹**：输入收藏夹 ID（数字）；如需在后台拉取自己的收藏夹列表选择，先在后台「B 站 Cookie」区保存登录 Cookie。注意后台保存的 Cookie 与 Actions 的 `BILI_COOKIE` 是两处独立配置，实际抓取用的是 Actions Secret，Cookie 更新或轮换时两处都要改。
    - **稍后再看**：无需输入，直接添加。
-3. 触发一次同步：在 GitHub Actions 页面手动运行 `bili2pod-sync` 工作流（每日 JST 09:00 也会自动运行）。后台的同步按钮走 Worker 出口，可能被 B 站 412 拦截，日常同步以 Actions 为准。
+3. 触发一次同步：后台同步按钮和添加订阅源后的自动同步通过 GitHub Actions 触发，前提是已在后台「GitHub Token（自动同步）」卡片填入 Fine-grained token（仅授权本仓库、Actions 权限 Read and write），token 加密保存在 D1 中。未填时点同步会提示先配置，每日 JST 09:00 的定时同步不受影响；也可直接在 GitHub Actions 页面手动运行 `bili2pod-sync` 工作流。
 4. 同步完成后，在后台订阅源卡片上点「复制 RSS」。
 5. 在 iPhone 的 Apple Podcasts 中打开「资料库」，选择通过 URL 添加节目，粘贴 RSS 地址即可订阅。其他支持 RSS 的播客客户端同理。
 
