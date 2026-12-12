@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { interpretNavLogin, mixinKey, normalizeVideo, signWbi } from "../src/bili.ts";
 import { md5 } from "../src/md5.ts";
-import { buildRssXml } from "../src/rss.ts";
+import { buildRssXml, rssLimitForType } from "../src/rss.ts";
 import type { SourceRow } from "../src/types.ts";
 import {
   cachePriorityForSourceType,
@@ -16,6 +16,7 @@ import {
   parseDurationString,
   parseRange,
   parseUpInput,
+  sourceEpisodeOrderBy,
 } from "../src/util.ts";
 
 test("MD5 标准向量", () => {
@@ -130,7 +131,7 @@ test("RSS 生成：guid 稳定、enclosure 真实大小、itunes:block", () => {
     [{
       episode_id: "ep1", audio_id: "au1", bvid: "BV18eyUzJEHm", cid: 123,
       title: "标题 & 符号", description: "简介", cover: "https://i0.hdslb.com/y.jpg",
-      pubdate: 1700000000, duration: 127, size: 1504137,
+      pubdate: 1700000000, added_at: 1700003600, duration: 127, size: 1504137,
     }],
     "https://bili2pod.example.workers.dev",
     "tok123",
@@ -155,7 +156,7 @@ test("RSS 生成：guid 稳定、enclosure 真实大小、itunes:block", () => {
   assert.match(xml, /<itunes:episodeType>full<\/itunes:episodeType>/);
   assert.match(xml, /<description>简介\n\n原视频：https:\/\/www\.bilibili\.com\/video\/BV18eyUzJEHm<\/description>/);
   assert.match(xml, /<itunes:summary>简介\n\n原视频：https:\/\/www\.bilibili\.com\/video\/BV18eyUzJEHm<\/itunes:summary>/);
-  assert.match(xml, /bili2pod-rss-v8/);
+  assert.match(xml, /bili2pod-rss-v10/);
   assert.doesNotMatch(xml, /\/cover\//);
 });
 
@@ -183,4 +184,36 @@ test("nav 登录判定：风控 inconclusive、明确未登录才失效", () => 
     assert.equal(r.inconclusive, true);
     assert.equal(r.status, status);
   }
+});
+
+test("排序：UP 按发布时间，稍后再看/收藏夹按加入时间", () => {
+  assert.match(sourceEpisodeOrderBy("up"), /^e\.pubdate DESC/);
+  assert.equal(
+    sourceEpisodeOrderBy("watchlater"),
+    "se.added_at DESC, se.rowid ASC, e.pubdate DESC",
+  );
+  assert.equal(sourceEpisodeOrderBy("fav"), sourceEpisodeOrderBy("watchlater"));
+});
+
+test("RSS pubDate：稍后再看用加入时间，UP 用发布时间", () => {
+  const ep = {
+    episode_id: "ep1", audio_id: "au1", bvid: "BV1", cid: 1,
+    title: "旧视频", description: "", cover: "",
+    pubdate: 1700000000, added_at: 1700003600, duration: 60, size: 100,
+  };
+  const base: SourceRow = {
+    id: "src1", type: "watchlater", external_id: "watchlater", title: "稍后再看",
+    cover: "", enabled: 1, token_version: 1,
+    created_at: 0, last_sync_at: null, last_error: null,
+  };
+  const wl = buildRssXml(base, [ep], "https://example.com", "tok");
+  assert.match(wl, /<pubDate>Tue, 14 Nov 2023 23:13:20 GMT<\/pubDate>/);
+  const up = buildRssXml({ ...base, type: "up" }, [ep], "https://example.com", "tok");
+  assert.match(up, /<pubDate>Tue, 14 Nov 2023 22:13:20 GMT<\/pubDate>/);
+});
+
+test("RSS 集数上限：稍后再看不限，UP/收藏夹 10 集", () => {
+  assert.equal(rssLimitForType("watchlater"), -1);
+  assert.equal(rssLimitForType("up"), 10);
+  assert.equal(rssLimitForType("fav"), 10);
 });

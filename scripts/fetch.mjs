@@ -10,8 +10,9 @@
 //   MAX_DOWNLOADS_PER_RUN / MAX_EXPAND_PER_SOURCE  可选上限（默认 50/15）
 //   SOURCE_ID     可选，只同步指定订阅源 id
 //
-// 行为：拉启用源与已存清单 -> 逐源只拉最新 15 个视频（UP/收藏夹第一页、
-// 稍后再看前 15）-> 多 P 展开后每源最多 20 集候选（RSS 10 + 失败缓冲），
+// 行为：拉启用源与已存清单 -> UP/收藏夹只拉最新 15 个视频（第一页）、
+// 稍后再看全部条目 -> UP/收藏夹多 P 展开后最多 20 集候选（RSS 10 + 缓冲），
+// 稍后再看候选不限，
 // 超出不建 episode 不下载 -> 逐集先 POST 元数据再 PUT 音频落 R2 ->
 // 单源失败不影响其他源 -> 最后 POST report。节流 >=1.5s，风控退避有限重试。
 // 日志绝不打印 Cookie/token/带签名直链。
@@ -338,10 +339,12 @@ class BiliClient {
   }
 
   async watchLater() {
+    // toview 接口默认按最近添加排序（新→旧），全部条目不截断；新集 ingest 时
+    // added_at 记本次同步时间，RSS 按 added_at 排序使其排在前列。
     const data = await this.request(
       "/x/v2/history/toview", {}, "https://www.bilibili.com/watchlater", false,
     );
-    return limitCandidates((data.list ?? []).map(normalizeVideo).filter((i) => i.bvid));
+    return (data.list ?? []).map(normalizeVideo).filter((i) => i.bvid);
   }
 }
 
@@ -502,9 +505,14 @@ async function syncSource(bili, ingest, source, budget) {
   }
 
   let expanded = 0;
-  let candidates = 0; // 每源候选上限 20 集，超出不建 episode 不下载
+  // 候选上限：UP/收藏夹 20 集；稍后再看不限（全部展开，下载配额 50/轮分批补齐）
+  const episodeCap =
+    source.type === "watchlater" ? Infinity : MAX_EPISODES_PER_SOURCE;
+  const expandCap =
+    source.type === "watchlater" ? Infinity : budget.maxExpand;
+  let candidates = 0;
   for (const item of items) {
-    if (candidates >= MAX_EPISODES_PER_SOURCE) break;
+    if (candidates >= episodeCap) break;
     const known = knownByBvid.get(item.bvid);
     let pages;
     let detail = null;
@@ -515,7 +523,7 @@ async function syncSource(bili, ingest, source, budget) {
       }
       pages = known.map((ep) => ({ cid: ep.cid, page: 0, part: "", duration: 0 }));
     } else {
-      if (expanded >= budget.maxExpand) continue; // 本轮展开配额用完，下轮继续
+      if (expanded >= expandCap) continue; // 本轮展开配额用完，下轮继续
       expanded++;
       try {
         detail = await bili.videoPages(item.bvid);
@@ -532,7 +540,7 @@ async function syncSource(bili, ingest, source, budget) {
       }
     }
 
-    pages = takeEpisodePages(pages, MAX_EPISODES_PER_SOURCE - candidates);
+    pages = takeEpisodePages(pages, episodeCap - candidates);
     if (!pages.length) break;
     candidates += pages.length;
     const episodes = pages.map((page) => ({

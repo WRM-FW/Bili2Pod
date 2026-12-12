@@ -14,7 +14,7 @@ import {
   R2_CLEANUP_TARGET,
 } from "./download.ts";
 import type { Env } from "./types.ts";
-import { isExpired, nowSeconds } from "./util.ts";
+import { isExpired, nowSeconds, sourceEpisodeOrderBy } from "./util.ts";
 
 export const KEEP_EPISODES_PER_SOURCE = 20;
 export const MAX_CLEANUP_PER_RUN = 500;
@@ -198,7 +198,8 @@ export async function cleanupOrphans(
 }
 
 /**
- * 每源修剪到最新 keep 集关联（按 pubdate 最新，与 RSS 排序一致），
+ * 每源修剪到最新 keep 集关联（排序与 RSS 一致：UP 按发布时间，
+ * 收藏夹/稍后再看按加入时间），
  * 随后孤儿清理。共享集只要在任一源保留范围内就保留。
  */
 export async function pruneToLatestPerSource(
@@ -211,17 +212,18 @@ export async function pruneToLatestPerSource(
   freedBytes: number;
 }> {
   const { results: sources } = await env.DB.prepare(
-    "SELECT id FROM sources",
-  ).all<{ id: string }>();
+    "SELECT id, type FROM sources",
+  ).all<{ id: string; type: string }>();
   let prunedAssociations = 0;
   for (const source of sources) {
+    if (source.type === "watchlater") continue; // 稍后再看不限集数，不修剪
     const res = await env.DB.prepare(
       `DELETE FROM source_episodes
        WHERE source_id = ? AND episode_id NOT IN (
          SELECT se.episode_id FROM source_episodes se
          JOIN episodes e ON e.id = se.episode_id
          WHERE se.source_id = ?
-         ORDER BY e.pubdate DESC, se.added_at DESC, e.id DESC
+         ORDER BY ${sourceEpisodeOrderBy(source.type)}
          LIMIT ?
        )`,
     )

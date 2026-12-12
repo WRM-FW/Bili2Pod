@@ -530,7 +530,7 @@ export class BiliClient {
     const data = await this.request<{
       list?: Array<Record<string, unknown>>;
     }>("/x/v2/history/toview", {}, "https://www.bilibili.com/watchlater", false);
-    return (data.list ?? []).map(normalizeVideo).filter((i) => i.bvid).slice(0, 15);
+    return (data.list ?? []).map(normalizeVideo).filter((i) => i.bvid); // 稍后再看全部条目，不截断
   }
 }
 

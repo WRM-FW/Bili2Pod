@@ -3,7 +3,13 @@
 // 避免节目多时现拼 XML 吃掉免费档 10ms CPU。
 
 import type { Env, SourceRow } from "./types.ts";
-import { deriveToken, escapeXml, formatDuration, nowSeconds } from "./util.ts";
+import {
+  deriveToken,
+  escapeXml,
+  formatDuration,
+  nowSeconds,
+  sourceEpisodeOrderBy,
+} from "./util.ts";
 
 export interface RssEpisode {
   episode_id: string;
@@ -14,27 +20,33 @@ export interface RssEpisode {
   description: string;
   cover: string;
   pubdate: number;
+  added_at: number;
   duration: number;
   size: number;
 }
 
 const MAX_EPISODES = 10;
 
+/** RSS 集数上限：稍后再看不限（全部 ready 集），UP/收藏夹最新 10 集。-1 = SQLite 无上限。 */
+export function rssLimitForType(type: string): number {
+  return type === "watchlater" ? -1 : MAX_EPISODES;
+}
+
 export async function rssEpisodes(
   env: Env,
-  sourceId: string,
+  source: Pick<SourceRow, "id" | "type">,
 ): Promise<RssEpisode[]> {
   const { results } = await env.DB.prepare(
     `SELECT e.id AS episode_id, a.id AS audio_id, e.bvid, e.cid, e.title,
-            e.description, e.cover, e.pubdate, e.duration, a.size
+            e.description, e.cover, e.pubdate, se.added_at, e.duration, a.size
      FROM source_episodes se
      JOIN episodes e ON e.id = se.episode_id
      JOIN audio a ON a.episode_id = e.id AND a.status = 'ready'
      WHERE se.source_id = ?
-     ORDER BY e.pubdate DESC
+     ORDER BY ${sourceEpisodeOrderBy(source.type)}
      LIMIT ?`,
   )
-    .bind(sourceId, MAX_EPISODES)
+    .bind(source.id, rssLimitForType(source.type))
     .all<RssEpisode>();
   return results;
 }
@@ -75,7 +87,9 @@ export function buildRssXml(
   const items = episodes
     .map((ep) => {
       const audioUrl = `${origin}/a/${source.id}/${token}/${ep.audio_id}.m4a`;
-      const pub = new Date(ep.pubdate * 1000).toUTCString();
+      // 收藏夹/稍后再看 pubDate 用加入时间，Apple 按加入先后排新集在前；UP 用发布时间
+      const pubTs = source.type === "up" ? ep.pubdate : ep.added_at || ep.pubdate;
+      const pub = new Date(pubTs * 1000).toUTCString();
       const desc = `${ep.description || ep.title}\n\n原视频：https://www.bilibili.com/video/${ep.bvid}`;
       return `    <item>
       <title>${escapeXml(ep.title)}</title>
@@ -93,7 +107,7 @@ export function buildRssXml(
     .join("\n");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<!-- bili2pod-rss-v8 -->
+<!-- bili2pod-rss-v10 -->
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>${escapeXml(title)}</title>
@@ -132,7 +146,7 @@ export async function regenerateRss(
 ): Promise<string> {
   origin = publicOrigin(env, origin);
   const token = await deriveToken(env.TOKEN_SECRET, source.id, source.token_version);
-  const episodes = await rssEpisodes(env, source.id);
+  const episodes = await rssEpisodes(env, source);
   const xml = buildRssXml(source, episodes, origin, token, env.OWNER_EMAIL);
   await env.DB.prepare(
     `INSERT INTO rss_cache (source_id, origin, token_version, xml, updated_at)
@@ -167,7 +181,7 @@ export async function getRss(
     cached &&
     cached.origin === origin &&
     cached.token_version === source.token_version &&
-    cached.xml.includes("bili2pod-rss-v8")
+    cached.xml.includes("bili2pod-rss-v10")
   ) {
     return cached.xml;
   }

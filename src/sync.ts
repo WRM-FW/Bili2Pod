@@ -68,10 +68,13 @@ export async function syncSource(
   const now = nowSeconds();
   let added = 0;
   let expanded = 0;
-  let candidates = 0; // 每源候选上限 20 集（RSS 10 + 缓冲），超出不建不下载
+  // 候选上限：UP/收藏夹 20 集（RSS 10 + 缓冲）；稍后再看不限
+  const episodeCap =
+    source.type === "watchlater" ? Infinity : KEEP_EPISODES_PER_SOURCE;
+  let candidates = 0;
 
   for (const item of items) {
-    if (!item.bvid || candidates >= KEEP_EPISODES_PER_SOURCE) continue;
+    if (!item.bvid || candidates >= episodeCap) continue;
     const existing = await env.DB.prepare(
       "SELECT id FROM episodes WHERE bvid = ? LIMIT 1",
     )
@@ -86,7 +89,7 @@ export async function syncSource(
         ? detail.pages
         : [{ cid: 0, page: 1, part: "", duration: item.duration }];
       for (const page of pages) {
-        if (!page.cid || candidates >= KEEP_EPISODES_PER_SOURCE) continue;
+        if (!page.cid || candidates >= episodeCap) continue;
         candidates++;
         const episodeId = randomId();
         const title =
@@ -123,7 +126,7 @@ export async function syncSource(
         .bind(item.bvid)
         .all<{ id: string }>();
       for (const ep of results) {
-        if (candidates >= KEEP_EPISODES_PER_SOURCE) break;
+        if (candidates >= episodeCap) break;
         candidates++;
         const linked = await linkEpisode(env, source.id, ep.id, now);
         if (linked) added++;

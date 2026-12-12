@@ -69,20 +69,28 @@ function makeEnv() {
         .reduce((s, a) => s + Number(a.size ?? 0), 0);
       return { results: [{ total }], changes: 0 };
     }
-    if (q.startsWith("SELECT id FROM sources")) {
-      return { results: db.sources.map((s) => ({ id: s.id })), changes: 0 };
+    if (q.startsWith("SELECT id, type FROM sources")) {
+      return { results: db.sources.map((s) => ({ id: s.id, type: s.type ?? "up" })), changes: 0 };
     }
     if (q.startsWith("DELETE FROM source_episodes") && q.includes("LIMIT ?")) {
       const [sourceId, , keep] = args as [string, string, number];
+      const type = db.sources.find((s) => s.id === sourceId)?.type ?? "up";
       const mine = db.source_episodes
-        .filter((r) => r.source_id === sourceId)
-        .map((r) => ({
+        .map((r, rowid) => ({ r, rowid }))
+        .filter(({ r }) => r.source_id === sourceId)
+        .map(({ r, rowid }) => ({
           r,
+          rowid,
           ep: db.episodes.find((e) => e.id === r.episode_id),
         }))
         .sort((x, y) =>
-          Number(y.ep?.pubdate ?? 0) - Number(x.ep?.pubdate ?? 0) ||
-          Number(y.r.added_at) - Number(x.r.added_at));
+          type === "up"
+            ? Number(y.ep?.pubdate ?? 0) - Number(x.ep?.pubdate ?? 0) ||
+              Number(y.r.added_at) - Number(x.r.added_at) ||
+              x.rowid - y.rowid
+            : Number(y.r.added_at) - Number(x.r.added_at) ||
+              x.rowid - y.rowid ||
+              Number(y.ep?.pubdate ?? 0) - Number(x.ep?.pubdate ?? 0));
       const keepIds = new Set(mine.slice(0, keep).map((m) => m.r.episode_id));
       const before = db.source_episodes.length;
       db.source_episodes = db.source_episodes.filter(
@@ -286,4 +294,36 @@ test("容量淘汰：超9GB最旧优先删到8.5GB，含未满30天，排除正�
   const c1 = ctx.db.audio.find((a) => a.episode_id === "c1");
   assert.equal(c1?.cached, 0);
   assert.equal(c1?.storage, "proxy");
+});
+
+test("修剪排序：收藏夹按加入时间保留，旧视频新加入不被剪", async () => {
+  const ctx = makeEnv();
+  ctx.db.sources.push({ id: "wl", type: "fav" });
+  // 20 集旧加入（pubdate 很新），1 集旧视频刚加入（pubdate 最旧、added_at 最新）
+  for (let i = 0; i < 20; i++) {
+    addEpisode(ctx, `old${i}`, 9000 + i);
+    link(ctx, "wl", `old${i}`, 1000);
+  }
+  addEpisode(ctx, "newlyAdded", 100);
+  link(ctx, "wl", "newlyAdded", 2000);
+
+  const r = await cleanupStorage(ctx.env);
+  assert.equal(r.prunedAssociations, 1);
+  assert.ok(ctx.db.episodes.some((e) => e.id === "newlyAdded"));
+  // 同批 added_at 相同按插入顺序（列表新→旧）：最后插入的 old19 被剪
+  assert.ok(!ctx.db.episodes.some((e) => e.id === "old19"));
+  assert.equal(ctx.db.episodes.length, 20);
+});
+
+test("修剪跳过稍后再看：超 20 集全保留", async () => {
+  const ctx = makeEnv();
+  ctx.db.sources.push({ id: "wl", type: "watchlater" });
+  for (let i = 0; i < 25; i++) {
+    addEpisode(ctx, `w${i}`, 1000 + i);
+    link(ctx, "wl", `w${i}`, 1000 + i);
+  }
+  const r = await cleanupStorage(ctx.env);
+  assert.equal(r.prunedAssociations, 0);
+  assert.equal(ctx.db.episodes.length, 25);
+  assert.equal(ctx.db.source_episodes.length, 25);
 });

@@ -191,3 +191,15 @@ export function parseUpInput(input: string): string | null {
 export function cachePriorityForSourceType(type: string): number {
   return type === "fav" || type === "watchlater" ? 0 : 1;
 }
+
+/**
+ * 每源节目排序（RSS 取最新 10 与 cleanup 修剪 20 共用，防两处漂移）：
+ * UP 源按视频发布时间；收藏夹/稍后再看按加入时间（新加入的旧视频也要排前），
+ * 同批 added_at 相同则 rowid ASC（插入顺序即列表新→旧）。
+ * 要求查询中 source_episodes 别名 se、episodes 别名 e。
+ */
+export function sourceEpisodeOrderBy(type: string): string {
+  return type === "up"
+    ? "e.pubdate DESC, se.added_at DESC, se.rowid ASC"
+    : "se.added_at DESC, se.rowid ASC, e.pubdate DESC";
+}
