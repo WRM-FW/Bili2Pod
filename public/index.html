@@ -260,7 +260,7 @@ const fmtBytes = (n) => !n ? "-" :
   n > 1e9 ? (n/1e9).toFixed(2)+" GB" : n > 1e6 ? (n/1e6).toFixed(1)+" MB" : (n/1e3).toFixed(0)+" KB";
 const fmtTime = (s) => s ? new Date(s*1000).toLocaleString("zh-CN") : "-";
 const typeName = { up:"UP 主", fav:"收藏夹", watchlater:"稍后再看" };
-/* RSS 链接始终用当前访问域名展示（如 pod.quackbridge.us.ci） */
+/* RSS 链接始终用当前访问域名展示 */
 const rssOf = (s) => {
   try { const u = new URL(s.rssUrl); return location.origin + u.pathname; }
   catch { return s.rssUrl; }

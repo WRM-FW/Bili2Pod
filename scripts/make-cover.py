@@ -13,5 +13,7 @@ fonts=glob.glob('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf')+glob.glo
 f=ImageFont.truetype(fonts[0],190)
 t='Bili2Pod'; bb=d.textbbox((0,0),t,font=f); d.text(((S-(bb[2]-bb[0]))/2,1010),t,font=f,fill=(255,255,255))
 f2=ImageFont.truetype(fonts[0],64); t2='PRIVATE PODCAST'; bb=d.textbbox((0,0),t2,font=f2); d.text(((S-(bb[2]-bb[0]))/2,1240),t2,font=f2,fill=(140,180,220))
-img.save('/home/hatch/workspace/bili2pod/public/podcast-cover.png')
+import os
+os.makedirs('public', exist_ok=True)
+img.save('public/podcast-cover.png')
 print(img.size)

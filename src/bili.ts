@@ -84,6 +84,78 @@ interface BiliResponse<T> {
   data: T;
 }
 
+export interface NavData {
+  isLogin?: boolean;
+  uname?: string;
+  mid?: number;
+}
+
+export interface LoginCheck {
+  loggedIn: boolean;
+  uname: string | null;
+  mid: number | null;
+  /** 风控/网络等原因无法判定登录态（不等于 Cookie 失效） */
+  inconclusive: boolean;
+  status: number | null;
+  code: number | null;
+  message: string | null;
+}
+
+/** nav 响应 -> 登录判定。412/-352/-799/非 JSON 为 inconclusive。 */
+export function interpretNavLogin(
+  status: number,
+  json: BiliResponse<NavData> | null,
+): LoginCheck {
+  const code = json?.code ?? null;
+  if (status === 412 || code === -352 || code === -799 || !json) {
+    return {
+      loggedIn: false,
+      uname: null,
+      mid: null,
+      inconclusive: true,
+      status,
+      code,
+      message:
+        json?.message ||
+        (status === 412
+          ? "HTTP 412 风控拦截"
+          : `校验请求异常 HTTP ${status}${code !== null ? ` code=${code}` : " 非 JSON 响应"}`),
+    };
+  }
+  if (json.code === 0 && json.data?.isLogin) {
+    return {
+      loggedIn: true,
+      uname: json.data.uname ?? null,
+      mid: json.data.mid ?? null,
+      inconclusive: false,
+      status,
+      code,
+      message: null,
+    };
+  }
+  if (json.code === 0 || json.code === -101) {
+    // 明确未登录
+    return {
+      loggedIn: false,
+      uname: null,
+      mid: null,
+      inconclusive: false,
+      status,
+      code,
+      message: json.message || "未登录",
+    };
+  }
+  return {
+    loggedIn: false,
+    uname: null,
+    mid: null,
+    inconclusive: true,
+    status,
+    code,
+    message: json.message || `校验请求异常 code=${json.code}`,
+  };
+}
+
 export class BiliClient {
   private env: Env;
   private cookie: string | null;
@@ -168,12 +240,24 @@ export class BiliClient {
     const res = await fetch(`${API}/x/web-interface/nav`, {
       headers: this.headers("https://www.bilibili.com/"),
     });
-    const json = (await res.json()) as BiliResponse<{
+    let json: BiliResponse<{
       wbi_img?: { img_url: string; sub_url: string };
-    }>;
+    }> | null = null;
+    try {
+      json = (await res.json()) as BiliResponse<{
+        wbi_img?: { img_url: string; sub_url: string };
+      }>;
+    } catch { /* 412 风控页为非 JSON，下面按 HTTP 状态抛错保留原文 */ }
     // 未登录 code=-101 但 wbi_img 正常返回（实测）
-    const img = json.data?.wbi_img;
-    if (!img) throw new BiliError(json.code, "获取 WBI 密钥失败", classify(json.code));
+    const img = json?.data?.wbi_img;
+    if (!img) {
+      const code = json?.code ?? res.status;
+      throw new BiliError(
+        code,
+        json?.message || `获取 WBI 密钥失败 HTTP ${res.status}${json ? ` code=${json.code}` : " 非 JSON 响应"}`,
+        classify(code),
+      );
+    }
     const keyOf = (url: string) =>
       url.split("/").pop()?.split(".")[0] ?? "";
     this.mixin = mixinKey(keyOf(img.img_url), keyOf(img.sub_url));
@@ -234,26 +318,35 @@ export class BiliClient {
     throw lastErr ?? new BiliError(0, "请求失败", "unknown");
   }
 
-  /** 校验登录态：nav isLogin/uname（待真实 Cookie 验证字段） */
-  async checkLogin(): Promise<{ loggedIn: boolean; uname: string | null; mid: number | null }> {
-    await this.ensureBuvid();
-    await this.throttle();
-    const res = await fetch(`${API}/x/web-interface/nav`, {
-      headers: this.headers("https://www.bilibili.com/"),
-    });
-    const json = (await res.json()) as BiliResponse<{
-      isLogin?: boolean;
-      uname?: string;
-      mid?: number;
-    }>;
-    if (json.code !== 0 || !json.data?.isLogin) {
-      return { loggedIn: false, uname: null, mid: null };
+  /**
+   * 校验登录态：nav isLogin/uname。
+   * Workers 出口 IP 可能被 B 站 412/-352/-799 风控，此时无法判定 Cookie
+   * 是否有效，返回 inconclusive=true，调用方应先保存、待同步时再验证，
+   * 不能把风控误判为 Cookie 失效而拒绝保存。
+   */
+  async checkLogin(): Promise<LoginCheck> {
+    try {
+      await this.ensureBuvid();
+      await this.throttle();
+      const res = await fetch(`${API}/x/web-interface/nav`, {
+        headers: this.headers("https://www.bilibili.com/"),
+      });
+      let json: BiliResponse<NavData> | null = null;
+      try {
+        json = (await res.json()) as BiliResponse<NavData>;
+      } catch { /* 412 风控页为非 JSON */ }
+      return interpretNavLogin(res.status, json);
+    } catch (e) {
+      return {
+        loggedIn: false,
+        uname: null,
+        mid: null,
+        inconclusive: true,
+        status: null,
+        code: null,
+        message: `网络错误: ${(e as Error).message}`,
+      };
     }
-    return {
-      loggedIn: true,
-      uname: json.data.uname ?? null,
-      mid: json.data.mid ?? null,
-    };
   }
 
   /** UP 主信息（昵称/头像），无需签名（实测） */

@@ -464,7 +464,7 @@ async function syncSource(bili, ingest, source, budget) {
     items = await bili.watchLater();
   }
   result.found = items.length;
-  log(`源「${source.title}」(${source.type}) 列表 ${items.length} 个视频`);
+  log(`源 ${source.type} 列表 ${items.length} 个视频`);
 
   // 已知节目按 bvid 分组：全部已落盘的视频整段跳过，避免重复展开/下载
   const knownByBvid = new Map();
@@ -587,7 +587,7 @@ async function main() {
 
   try {
     const login = await bili.nav();
-    log(login.loggedIn ? `B 站登录态有效（mid=${login.mid}）` : "B 站未登录（Cookie 可能失效）");
+    log(login.loggedIn ? "B 站登录态有效" : "B 站未登录（Cookie 可能失效）");
   } catch (e) {
     log(`nav 校验异常：${sanitize(e.message)}（继续逐源尝试）`);
   }
@@ -606,7 +606,7 @@ async function main() {
     } catch (e) {
       // 单源失败不影响其他源；失败不清已有数据（Worker 侧 add-only）
       const message = sanitize(e.message);
-      log(`源「${source.title}」同步失败：${message}`);
+      log(`源 ${source.type} 同步失败：${message}`);
       reports.push({
         sourceId: source.id, ok: false, found: 0, added: 0, downloaded: 0,
         skippedStored: 0, failed: 0, error: message,
