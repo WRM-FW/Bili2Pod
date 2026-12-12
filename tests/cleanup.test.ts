@@ -1,0 +1,289 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  cleanupOrphans,
+  cleanupStorage,
+  deleteSourceCascade,
+  episodesToPrune,
+  evictOldestForCapacity,
+  planCapacityEviction,
+} from "../src/cleanup.ts";
+import { R2_CAPACITY_LIMIT, R2_CLEANUP_TARGET } from "../src/download.ts";
+import type { Env } from "../src/types.ts";
+
+const GB = 1024 * 1024 * 1024;
+
+// ---- 纯逻辑 ----
+
+test("容量淘汰计划：最旧优先删到目标、单次上限", () => {
+  const rows = [{ size: 300 }, { size: 300 }, { size: 300 }, { size: 300 }];
+  assert.deepEqual(planCapacityEviction(rows, 1200, 700), rows.slice(0, 2));
+  assert.deepEqual(planCapacityEviction(rows, 600, 700), []); // 未超不删
+  assert.equal(planCapacityEviction(rows, 1200, 0, 2).length, 2); // 上限
+  assert.equal(R2_CAPACITY_LIMIT, 9 * GB);
+  assert.equal(R2_CLEANUP_TARGET, 8.5 * GB);
+});
+
+test("修剪计划：共享集任一源保留范围内则保留", () => {
+  const a = Array.from({ length: 25 }, (_, i) => `a${i}`);
+  const b = ["a24", "b0", "b1"]; // a24 在 A 超出 20，但在 B 前 20
+  const { keepIds, pruneIds } = episodesToPrune([a, b], 20);
+  assert.ok(keepIds.has("a24"));
+  assert.ok(keepIds.has("a19") && !keepIds.has("a20"));
+  assert.deepEqual(pruneIds.sort(), ["a20", "a21", "a22", "a23"]);
+});
+
+// ---- 假 D1/R2 集成 ----
+
+interface Row { [k: string]: unknown }
+
+function makeEnv() {
+  const db = {
+    sources: [] as Row[],
+    episodes: [] as Row[],
+    audio: [] as Row[],
+    source_episodes: [] as Row[],
+    rss_cache: [] as Row[],
+  };
+  const r2 = new Map<string, number>();
+  const kv = new Set<string>();
+
+  const referenced = () => new Set(db.source_episodes.map((r) => r.episode_id));
+  const exclusiveIds = (sourceId: string) => {
+    const others = new Set(
+      db.source_episodes.filter((r) => r.source_id !== sourceId).map((r) => r.episode_id),
+    );
+    return new Set(
+      db.source_episodes
+        .filter((r) => r.source_id === sourceId && !others.has(r.episode_id))
+        .map((r) => r.episode_id),
+    );
+  };
+
+  function exec(sql: string, args: unknown[]): { results: Row[]; changes: number } {
+    const q = sql.replace(/\s+/g, " ");
+    if (q.includes("SUM(size)") && q.includes("storage = 'r2'")) {
+      const total = db.audio
+        .filter((a) => a.status === "ready" && a.cached === 1 && a.storage === "r2")
+        .reduce((s, a) => s + Number(a.size ?? 0), 0);
+      return { results: [{ total }], changes: 0 };
+    }
+    if (q.startsWith("SELECT id FROM sources")) {
+      return { results: db.sources.map((s) => ({ id: s.id })), changes: 0 };
+    }
+    if (q.startsWith("DELETE FROM source_episodes") && q.includes("LIMIT ?")) {
+      const [sourceId, , keep] = args as [string, string, number];
+      const mine = db.source_episodes
+        .filter((r) => r.source_id === sourceId)
+        .map((r) => ({
+          r,
+          ep: db.episodes.find((e) => e.id === r.episode_id),
+        }))
+        .sort((x, y) =>
+          Number(y.ep?.pubdate ?? 0) - Number(x.ep?.pubdate ?? 0) ||
+          Number(y.r.added_at) - Number(x.r.added_at));
+      const keepIds = new Set(mine.slice(0, keep).map((m) => m.r.episode_id));
+      const before = db.source_episodes.length;
+      db.source_episodes = db.source_episodes.filter(
+        (r) => r.source_id !== sourceId || keepIds.has(r.episode_id),
+      );
+      return { results: [], changes: before - db.source_episodes.length };
+    }
+    if (q.includes("FROM audio") && q.includes("WHERE episode_id NOT IN (SELECT episode_id FROM source_episodes)")) {
+      const ref = referenced();
+      return { results: db.audio.filter((a) => !ref.has(a.episode_id)), changes: 0 };
+    }
+    if (q.includes("COUNT(*)") && q.includes("FROM episodes WHERE id NOT IN")) {
+      const ref = referenced();
+      return { results: [{ n: db.episodes.filter((e) => !ref.has(e.id)).length }], changes: 0 };
+    }
+    if (q.startsWith("DELETE FROM audio WHERE episode_id NOT IN")) {
+      const ref = referenced();
+      const before = db.audio.length;
+      db.audio = db.audio.filter((a) => ref.has(a.episode_id));
+      return { results: [], changes: before - db.audio.length };
+    }
+    if (q.startsWith("DELETE FROM episodes WHERE id NOT IN")) {
+      const ref = referenced();
+      const before = db.episodes.length;
+      db.episodes = db.episodes.filter((e) => ref.has(e.id));
+      return { results: [], changes: before - db.episodes.length };
+    }
+    if (q.includes("FROM audio") && q.includes("episode_id IN (SELECT episode_id FROM source_episodes")) {
+      const ex = exclusiveIds(args[0] as string);
+      return { results: db.audio.filter((a) => ex.has(a.episode_id)), changes: 0 };
+    }
+    if (q.includes("COUNT(*)") && q.includes("FROM episodes WHERE id IN")) {
+      const ex = exclusiveIds(args[0] as string);
+      return { results: [{ n: db.episodes.filter((e) => ex.has(e.id)).length }], changes: 0 };
+    }
+    if (q.startsWith("DELETE FROM audio WHERE episode_id IN")) {
+      const ex = exclusiveIds(args[0] as string);
+      const before = db.audio.length;
+      db.audio = db.audio.filter((a) => !ex.has(a.episode_id));
+      return { results: [], changes: before - db.audio.length };
+    }
+    if (q.startsWith("DELETE FROM episodes WHERE id IN")) {
+      const ex = exclusiveIds(args[0] as string);
+      const before = db.episodes.length;
+      db.episodes = db.episodes.filter((e) => !ex.has(e.id));
+      return { results: [], changes: before - db.episodes.length };
+    }
+    if (q.startsWith("DELETE FROM rss_cache")) {
+      db.rss_cache = db.rss_cache.filter((r) => r.source_id !== args[0]);
+      return { results: [], changes: 1 };
+    }
+    if (q.startsWith("DELETE FROM source_episodes WHERE source_id = ?")) {
+      const before = db.source_episodes.length;
+      db.source_episodes = db.source_episodes.filter((r) => r.source_id !== args[0]);
+      return { results: [], changes: before - db.source_episodes.length };
+    }
+    if (q.startsWith("DELETE FROM sources")) {
+      db.sources = db.sources.filter((r) => r.id !== args[0]);
+      return { results: [], changes: 1 };
+    }
+    if (q.includes("FROM audio") && q.includes("expires_at <=")) {
+      const now = args[0] as number;
+      return {
+        results: db.audio.filter(
+          (a) => a.cached === 1 && a.expires_at != null && Number(a.expires_at) <= now,
+        ),
+        changes: 0,
+      };
+    }
+    if (q.includes("FROM audio") && q.includes("storage = 'r2'") && q.includes("ORDER BY")) {
+      const exclude = args[0] as string | null;
+      return {
+        results: db.audio
+          .filter((a) => a.status === "ready" && a.cached === 1 && a.storage === "r2" &&
+            (!exclude || a.episode_id !== exclude))
+          .sort((x, y) => Number(x.fetched_at ?? 0) - Number(y.fetched_at ?? 0)),
+        changes: 0,
+      };
+    }
+    if (q.startsWith("UPDATE audio SET cached = 0")) {
+      const row = db.audio.find((a) => a.id === args[0]);
+      if (row) { row.cached = 0; row.storage = "proxy"; row.r2_key = null; }
+      return { results: [], changes: row ? 1 : 0 };
+    }
+    throw new Error(`fake D1 未实现 SQL: ${q.slice(0, 120)}`);
+  }
+
+  const DB = {
+    prepare(sql: string) {
+      let args: unknown[] = [];
+      const stmt = {
+        bind(...a: unknown[]) { args = a; return stmt; },
+        async all() { return { results: exec(sql, args).results }; },
+        async first() { return exec(sql, args).results[0] ?? null; },
+        async run() { return { meta: { changes: exec(sql, args).changes } }; },
+        _exec: () => exec(sql, args),
+      };
+      return stmt;
+    },
+    async batch(stmts: Array<{ _exec: () => { changes: number } }>) {
+      return stmts.map((s) => ({ meta: { changes: s._exec().changes } }));
+    },
+  };
+
+  const env = {
+    DB,
+    AUDIO: {
+      async delete(keys: string | string[]) {
+        for (const k of Array.isArray(keys) ? keys : [keys]) r2.delete(k);
+      },
+    },
+    CACHE_KV: { async delete(k: string) { kv.delete(k); } },
+  } as unknown as Env;
+  return { env, db, r2, kv };
+}
+
+function addEpisode(
+  ctx: ReturnType<typeof makeEnv>,
+  id: string,
+  pubdate: number,
+  size = 100,
+  fetchedAt = 1000,
+) {
+  ctx.db.episodes.push({ id, pubdate });
+  ctx.db.audio.push({
+    id: `au-${id}`, episode_id: id, r2_key: `audio/${id}.m4a`, size,
+    storage: "r2", cached: 1, status: "ready",
+    fetched_at: fetchedAt, expires_at: fetchedAt + 30 * 86400,
+  });
+  ctx.r2.set(`audio/${id}.m4a`, size);
+}
+function link(ctx: ReturnType<typeof makeEnv>, sourceId: string, epId: string, addedAt = 1) {
+  ctx.db.source_episodes.push({ source_id: sourceId, episode_id: epId, added_at: addedAt });
+}
+
+test("删源级联：独占集删对象+DB，共享集保留", async () => {
+  const ctx = makeEnv();
+  ctx.db.sources.push({ id: "s1" }, { id: "s2" });
+  ctx.db.rss_cache.push({ source_id: "s1" });
+  addEpisode(ctx, "only1", 300, 500);
+  addEpisode(ctx, "shared", 200, 700);
+  addEpisode(ctx, "only2", 100, 900);
+  link(ctx, "s1", "only1"); link(ctx, "s1", "shared");
+  link(ctx, "s2", "shared"); link(ctx, "s2", "only2");
+
+  const r = await deleteSourceCascade(ctx.env, "s1");
+  assert.equal(r.deletedEpisodes, 1);
+  assert.equal(r.freedBytes, 500);
+  assert.deepEqual(ctx.db.sources.map((s) => s.id), ["s2"]);
+  assert.deepEqual(ctx.db.episodes.map((e) => e.id).sort(), ["only2", "shared"]);
+  assert.ok(!ctx.r2.has("audio/only1.m4a"));
+  assert.ok(ctx.r2.has("audio/shared.m4a"));
+  assert.equal(ctx.db.rss_cache.length, 0);
+  assert.equal(ctx.db.source_episodes.length, 2);
+});
+
+test("修剪+孤儿：每源留最新20，共享保留，孤儿删对象", async () => {
+  const ctx = makeEnv();
+  ctx.db.sources.push({ id: "s1" }, { id: "s2" });
+  for (let i = 0; i < 25; i++) {
+    addEpisode(ctx, `e${i}`, 1000 + i); // e24 最新
+    link(ctx, "s1", `e${i}`);
+  }
+  link(ctx, "s2", "e0"); // e0 在 s1 超范围但 s2 保留
+  addEpisode(ctx, "orphan", 1, 1234); // 无关联
+
+  const r = await cleanupStorage(ctx.env);
+  assert.equal(r.prunedAssociations, 5); // e0..e4 从 s1 移除
+  assert.equal(r.orphanEpisodes, 5); // e1..e4 + orphan（e0 被 s2 保留）
+  assert.ok(ctx.db.episodes.some((e) => e.id === "e0"));
+  assert.ok(ctx.db.episodes.some((e) => e.id === "e24"));
+  assert.ok(!ctx.r2.has("audio/orphan.m4a"));
+  assert.equal(ctx.db.episodes.length, 21);
+});
+
+test("孤儿清理单独调用", async () => {
+  const ctx = makeEnv();
+  addEpisode(ctx, "o1", 1, 10);
+  const r = await cleanupOrphans(ctx.env);
+  assert.equal(r.orphanEpisodes, 1);
+  assert.equal(r.freedBytes, 10);
+  assert.equal(ctx.r2.size, 0);
+});
+
+test("容量淘汰：超9GB最旧优先删到8.5GB，含未满30天，排除正在写入集", async () => {
+  const ctx = makeEnv();
+  ctx.db.sources.push({ id: "s1" });
+  // 10 集各 1GB，fetched_at 递增（都未满 30 天：expires 在未来）
+  const now = Math.floor(Date.now() / 1000);
+  for (let i = 0; i < 10; i++) {
+    addEpisode(ctx, `c${i}`, 2000 + i, GB, now - 3600 + i * 60);
+    link(ctx, "s1", `c${i}`);
+  }
+  const r = await evictOldestForCapacity(ctx.env, R2_CLEANUP_TARGET, "c0");
+  // 用量 10GB -> 删到 ≤8.5GB 需删 2 集；c0 被排除，删 c1、c2
+  assert.equal(r.evicted, 2);
+  assert.ok(ctx.r2.has("audio/c0.m4a"));
+  assert.ok(!ctx.r2.has("audio/c1.m4a") && !ctx.r2.has("audio/c2.m4a"));
+  assert.equal(r.r2UsedBytes, 8 * GB);
+  // 元数据保留，副本标记 proxy
+  const c1 = ctx.db.audio.find((a) => a.episode_id === "c1");
+  assert.equal(c1?.cached, 0);
+  assert.equal(c1?.storage, "proxy");
+});

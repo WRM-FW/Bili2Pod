@@ -7,11 +7,12 @@
 //   BILI_COOKIE   B 站登录 Cookie（Actions Secret，绝不打印）
 //   INGEST_TOKEN  Worker ADMIN_TOKEN（Actions Secret，绝不打印）
 //   WORKER_BASE   Worker 地址（必填，如 https://bili2pod.<你的子域>.workers.dev）
-//   MAX_DOWNLOADS_PER_RUN / MAX_EXPAND_PER_SOURCE  可选上限（默认 50/50）
+//   MAX_DOWNLOADS_PER_RUN / MAX_EXPAND_PER_SOURCE  可选上限（默认 50/15）
 //   SOURCE_ID     可选，只同步指定订阅源 id
 //
-// 行为：拉启用源与已存清单 -> 逐源拉列表（UP ps=30 / 收藏夹 ps=20 /
-// 稍后再看）-> 新视频展开多 P -> 逐集先 POST 元数据再 PUT 音频落 R2 ->
+// 行为：拉启用源与已存清单 -> 逐源只拉最新 15 个视频（UP/收藏夹第一页、
+// 稍后再看前 15）-> 多 P 展开后每源最多 20 集候选（RSS 10 + 失败缓冲），
+// 超出不建 episode 不下载 -> 逐集先 POST 元数据再 PUT 音频落 R2 ->
 // 单源失败不影响其他源 -> 最后 POST report。节流 >=1.5s，风控退避有限重试。
 // 日志绝不打印 Cookie/token/带签名直链。
 
@@ -23,6 +24,18 @@ const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const MIN_INTERVAL_MS = 1500;
 const MAX_RETRIES = 3;
+export const MAX_VIDEOS_PER_SOURCE = 15;
+export const MAX_EPISODES_PER_SOURCE = 20;
+
+/** 只取最新 max 个视频条目（列表接口已按最新优先排序）。 */
+export function limitCandidates(items, max = MAX_VIDEOS_PER_SOURCE) {
+  return (items ?? []).slice(0, max);
+}
+
+/** 多 P 页按每源候选剩余额度截断。 */
+export function takeEpisodePages(pages, remaining) {
+  return (pages ?? []).slice(0, Math.max(0, remaining));
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const md5 = (s) => createHash("md5").update(s).digest("hex");
@@ -254,13 +267,13 @@ class BiliClient {
     return { name: data.card?.name ?? `UP ${mid}`, face: data.card?.face ?? "" };
   }
 
-  async upVideos(mid, maxPages = 10) {
+  async upVideos(mid) {
     const items = [];
-    for (let pn = 1; pn <= maxPages; pn++) {
+    for (let pn = 1; pn <= 1; pn++) {
       const data = await this.request(
         "/x/space/wbi/arc/search",
         {
-          mid, ps: 30, tid: 0, pn, keyword: "", order: "pubdate",
+          mid, ps: MAX_VIDEOS_PER_SOURCE, tid: 0, pn, keyword: "", order: "pubdate",
           platform: "web", web_location: 1550101, order_avoided: "true",
         },
         `https://space.bilibili.com/${mid}/video`, true,
@@ -268,9 +281,9 @@ class BiliClient {
       const vlist = data.list?.vlist ?? [];
       for (const v of vlist) items.push(normalizeVideo(v));
       const count = data.page?.count ?? 0;
-      if (vlist.length === 0 || pn * 30 >= count) break;
+      if (vlist.length === 0 || pn * MAX_VIDEOS_PER_SOURCE >= count) break;
     }
-    return items.filter((i) => i.bvid);
+    return limitCandidates(items.filter((i) => i.bvid));
   }
 
   async videoPages(bvid) {
@@ -309,26 +322,26 @@ class BiliClient {
     return { title: data.title ?? "", cover: data.cover ?? "" };
   }
 
-  async favoriteVideos(mediaId, maxPages = 10) {
+  async favoriteVideos(mediaId) {
     const items = [];
-    for (let pn = 1; pn <= maxPages; pn++) {
+    for (let pn = 1; pn <= 1; pn++) {
       const data = await this.request(
         "/x/v3/fav/resource/list",
-        { media_id: mediaId, pn, ps: 20, order: "mtime", platform: "web" },
+        { media_id: mediaId, pn, ps: MAX_VIDEOS_PER_SOURCE, order: "mtime", platform: "web" },
         "https://www.bilibili.com/", false,
       );
       const medias = data.medias ?? [];
       for (const m of medias) items.push(normalizeVideo(m));
       if (!data.has_more || medias.length === 0) break;
     }
-    return items.filter((i) => i.bvid);
+    return limitCandidates(items.filter((i) => i.bvid));
   }
 
   async watchLater() {
     const data = await this.request(
       "/x/v2/history/toview", {}, "https://www.bilibili.com/watchlater", false,
     );
-    return (data.list ?? []).map(normalizeVideo).filter((i) => i.bvid);
+    return limitCandidates((data.list ?? []).map(normalizeVideo).filter((i) => i.bvid));
   }
 }
 
@@ -489,7 +502,9 @@ async function syncSource(bili, ingest, source, budget) {
   }
 
   let expanded = 0;
+  let candidates = 0; // 每源候选上限 20 集，超出不建 episode 不下载
   for (const item of items) {
+    if (candidates >= MAX_EPISODES_PER_SOURCE) break;
     const known = knownByBvid.get(item.bvid);
     let pages;
     let detail = null;
@@ -517,6 +532,9 @@ async function syncSource(bili, ingest, source, budget) {
       }
     }
 
+    pages = takeEpisodePages(pages, MAX_EPISODES_PER_SOURCE - candidates);
+    if (!pages.length) break;
+    candidates += pages.length;
     const episodes = pages.map((page) => ({
       bvid: item.bvid,
       cid: page.cid,
@@ -586,7 +604,7 @@ async function main() {
 
   const budget = {
     downloadsLeft: Number(process.env.MAX_DOWNLOADS_PER_RUN || 50),
-    maxExpand: Number(process.env.MAX_EXPAND_PER_SOURCE || 50),
+    maxExpand: Number(process.env.MAX_EXPAND_PER_SOURCE || MAX_VIDEOS_PER_SOURCE),
     capacityFull: false,
   };
   const startedAt = Math.floor(Date.now() / 1000);

@@ -7,9 +7,11 @@
 // 鉴权：复用 ADMIN_TOKEN（api.ts isAdmin 校验后才进入本模块）。
 // 不变量：add-only、去重、失败不清数据；音频落盘 status='ready' +
 // cached=1 + storage='r2'（与既有播放/RSS 查询一致，schema 无 'stored' 枚举）；
-// R2 已用 >8GB 容量守卫拒绝新增，绝不删未满 30 天音频腾位。
+// R2 容量：硬上限 9GB；新增会超限时先最旧优先淘汰副本（含未满 30 天）
+// 删到 ≤8.5GB 再放行，仍超才 507 拒绝，避免新下载卡住。
 
-import { R2_CAPACITY_LIMIT } from "./download.ts";
+import { evictOldestForCapacity, r2UsedBytes } from "./cleanup.ts";
+import { R2_CAPACITY_LIMIT, R2_CLEANUP_TARGET } from "./download.ts";
 import { regenerateRss } from "./rss.ts";
 import type { Env, SourceRow } from "./types.ts";
 import { expiresAtFrom, nowSeconds, randomId } from "./util.ts";
@@ -123,13 +125,6 @@ export function validateReport(raw: unknown): {
 }
 
 // ---- 接口实现 ----
-
-async function r2UsedBytes(env: Env): Promise<number> {
-  const row = await env.DB.prepare(
-    "SELECT COALESCE(SUM(size), 0) AS total FROM audio WHERE status = 'ready' AND cached = 1 AND storage = 'r2'",
-  ).first<{ total: number }>();
-  return row?.total ?? 0;
-}
 
 /** GET /api/ingest/sources：启用源 + 按源已存节目清单 + R2 已用。 */
 async function ingestSources(env: Env): Promise<Response> {
@@ -345,13 +340,22 @@ async function ingestAudio(
     // DB 标记已存但对象丢失/大小不符：允许重传覆盖
   }
 
-  const used = await r2UsedBytes(env);
+  let used = await r2UsedBytes(env);
   const replaceBytes = alreadyStored ? (row.size ?? 0) : 0;
+  if (!capacityAllows(used, length, replaceBytes)) {
+    // 先淘汰最旧副本腾位（删到 ≤8.5GB 且足够容纳本集），不让新下载卡住
+    const target = Math.min(
+      R2_CLEANUP_TARGET,
+      R2_CAPACITY_LIMIT - length + replaceBytes,
+    );
+    const evict = await evictOldestForCapacity(env, target, row.episode_id);
+    used = evict.r2UsedBytes;
+  }
   if (!capacityAllows(used, length, replaceBytes)) {
     await req.body.cancel().catch(() => undefined);
     return json(
       {
-        error: "R2 容量保护：已用接近 8GB 上限，暂停新增落盘（不删未满 30 天音频）",
+        error: "R2 容量保护：淘汰最旧副本后仍超 9GB 上限，暂停新增落盘",
         r2UsedBytes: used,
         r2CapacityLimitBytes: R2_CAPACITY_LIMIT,
         incomingBytes: length,
@@ -395,12 +399,12 @@ async function ingestAudio(
       `UPDATE audio SET status = 'ready', size = ?, mime = 'audio/mp4',
          codec = COALESCE(?, codec), bitrate = COALESCE(?, bitrate),
          storage = 'r2', cached = 1, r2_key = ?,
-         fetched_at = COALESCE(fetched_at, ?),
-         expires_at = COALESCE(expires_at, ?),
+         fetched_at = CASE WHEN cached = 0 THEN ? ELSE COALESCE(fetched_at, ?) END,
+         expires_at = CASE WHEN cached = 0 THEN ? ELSE COALESCE(expires_at, ?) END,
          error = NULL, attempts = attempts + 1
        WHERE id = ?`,
     )
-      .bind(length, codec, bitrate, key, now, expiresAtFrom(now), row.audio_id)
+      .bind(length, codec, bitrate, key, now, now, expiresAtFrom(now), expiresAtFrom(now), row.audio_id)
       .run();
   } else {
     await env.DB.prepare(

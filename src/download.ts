@@ -15,7 +15,8 @@ import type { AudioStreamInfo, Env, EpisodeRow } from "./types.ts";
 import { storageMode } from "./types.ts";
 import { expiresAtFrom, nowSeconds } from "./util.ts";
 
-export const R2_CAPACITY_LIMIT = 8 * 1024 * 1024 * 1024; // 8GB 暂停新增
+export const R2_CAPACITY_LIMIT = 9 * 1024 * 1024 * 1024; // 9GB 硬上限：超限先淘汰最旧副本（见 cleanup.ts），仍超才暂停新增
+export const R2_CLEANUP_TARGET = 8.5 * 1024 * 1024 * 1024; // 容量清理删到 8.5GB 留缓冲
 export const KV_CAPACITY_LIMIT = 900 * 1024 * 1024; // KV 免费 1GB，留余量
 export const KV_CHUNK_SIZE = 20 * 1024 * 1024; // 单值上限 25MiB
 export const KV_MAX_EPISODE = 200 * 1024 * 1024;
@@ -87,7 +88,7 @@ export interface PrepareResult {
  * 零绑卡默认：优先缓存进 KV（已用 <900MB 且单期 <=200MB），
  * 收藏夹/稍后再看源的下载排队优先于 UP 源（见 sync.ts 排序）；
  * 容量不足/超限/写 KV 失败则跳过缓存走代理。
- * 绝不删除未满 30 天的缓存腾位（清理只删 >30 天，见 sync.ts）。
+ * 容量超 9GB 时由 cleanup.ts 最旧优先淘汰（含未满 30 天，2026-12-12 新策略）。
  */
 export async function prepareAudio(
   env: Env,
@@ -168,17 +169,18 @@ async function markReady(
   r2Key: string | null,
 ): Promise<void> {
   const now = nowSeconds();
-  // fetched_at 只在首次成功时写（保留期从首次拉取算），重复准备不刷新
+  // fetched_at 首次成功时写；副本被清理后重拉则重置保留期，避免刚重拉就过期被删循环
   await env.DB.prepare(
     `UPDATE audio SET status = 'ready', size = ?, mime = 'audio/mp4',
        codec = ?, bitrate = ?, storage = ?, cached = ?, r2_key = ?,
-       fetched_at = COALESCE(fetched_at, ?),
-       expires_at = COALESCE(expires_at, ?), error = NULL
+       fetched_at = CASE WHEN cached = 0 THEN ? ELSE COALESCE(fetched_at, ?) END,
+       expires_at = CASE WHEN cached = 0 THEN ? ELSE COALESCE(expires_at, ?) END,
+       error = NULL
      WHERE id = ?`,
   )
     .bind(
       info.size, info.codec, info.bitrate, storage, cached ? 1 : 0, r2Key,
-      now, expiresAtFrom(now), audioId,
+      now, now, expiresAtFrom(now), expiresAtFrom(now), audioId,
     )
     .run();
 }

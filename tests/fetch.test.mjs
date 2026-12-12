@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  limitCandidates,
+  MAX_EPISODES_PER_SOURCE,
+  MAX_VIDEOS_PER_SOURCE,
   mixinKey,
   normalizeVideo,
   parseDurationString,
   sanitize,
   selectAudioStream,
   signWbi,
+  takeEpisodePages,
 } from "../scripts/fetch.mjs";
 
 test("fetcher WBI 签名与 Worker 版一致（官方示例 mixin）", () => {
@@ -50,4 +54,14 @@ test("fetcher 日志脱敏：去直链签名与长串凭证", () => {
   assert.ok(!out.includes("deadline"));
   assert.ok(!out.includes("x".repeat(80)));
   assert.match(out, /\[redacted\]/);
+});
+
+test("fetcher 抓取范围：每源最新15视频、20集候选截断", () => {
+  assert.equal(MAX_VIDEOS_PER_SOURCE, 15);
+  assert.equal(MAX_EPISODES_PER_SOURCE, 20);
+  const items = Array.from({ length: 71 }, (_, i) => i);
+  assert.deepEqual(limitCandidates(items), items.slice(0, 15));
+  assert.deepEqual(takeEpisodePages([1, 2, 3, 4], 2), [1, 2]);
+  assert.deepEqual(takeEpisodePages([1, 2], 0), []);
+  assert.deepEqual(takeEpisodePages([1, 2], -1), []);
 });

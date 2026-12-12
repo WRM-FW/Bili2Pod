@@ -5,13 +5,14 @@
 // - 只增不删：源中移除/接口失败绝不删除已收录节目；
 // - 一源失败不影响其他源，错误记 sources.last_error；
 // - 下载失败重试上限 3 次（audio.attempts），之后保留 failed 待人工/下轮；
-// - 过期清理只删超过 30 天的缓存副本，元数据与 RSS 条目永久保留，
-//   清理后播放自动降级 proxy 兜底。
+// - 存储清理见 cleanup.ts：每源保留最新 20 集、孤儿全删、30 天到期删副本、
+//   R2 > 9GB 最旧优先淘汰（含未满 30 天）删到 ≤8.5GB。
 
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
 import { BiliClient } from "./bili.ts";
-import { deleteKvChunks, prepareAudio } from "./download.ts";
+import { cleanupExpired, KEEP_EPISODES_PER_SOURCE } from "./cleanup.ts";
+import { prepareAudio } from "./download.ts";
 import { publicOrigin, regenerateRss } from "./rss.ts";
 import { getSetting, loadBiliCookie } from "./store.ts";
 import type {
@@ -21,7 +22,7 @@ import type {
   SourceRow,
   SyncParams,
 } from "./types.ts";
-import { cachePriorityForSourceType, isExpired, nowSeconds, randomId } from "./util.ts";
+import { cachePriorityForSourceType, nowSeconds, randomId } from "./util.ts";
 
 const MAX_DOWNLOADS_PER_RUN = 100;
 const MAX_ATTEMPTS = 3;
@@ -67,9 +68,10 @@ export async function syncSource(
   const now = nowSeconds();
   let added = 0;
   let expanded = 0;
+  let candidates = 0; // 每源候选上限 20 集（RSS 10 + 缓冲），超出不建不下载
 
   for (const item of items) {
-    if (!item.bvid) continue;
+    if (!item.bvid || candidates >= KEEP_EPISODES_PER_SOURCE) continue;
     const existing = await env.DB.prepare(
       "SELECT id FROM episodes WHERE bvid = ? LIMIT 1",
     )
@@ -84,7 +86,8 @@ export async function syncSource(
         ? detail.pages
         : [{ cid: 0, page: 1, part: "", duration: item.duration }];
       for (const page of pages) {
-        if (!page.cid) continue;
+        if (!page.cid || candidates >= KEEP_EPISODES_PER_SOURCE) continue;
+        candidates++;
         const episodeId = randomId();
         const title =
           pages.length > 1 && page.part
@@ -120,6 +123,8 @@ export async function syncSource(
         .bind(item.bvid)
         .all<{ id: string }>();
       for (const ep of results) {
+        if (candidates >= KEEP_EPISODES_PER_SOURCE) break;
+        candidates++;
         const linked = await linkEpisode(env, source.id, ep.id, now);
         if (linked) added++;
         await ensureAudioRow(env, ep.id);
@@ -203,44 +208,6 @@ export async function downloadOne(
       .run();
     return { ok: false, error: message };
   }
-}
-
-/**
- * 过期清理：只删 fetched_at 超过 30 天的缓存副本（KV 分块/R2 对象），
- * audio 置 cached=0、storage='proxy'，节目元数据与 RSS 条目保留，
- * 播放降级 proxy 兜底。未满 30 天绝不触碰。
- */
-export async function cleanupExpired(env: Env): Promise<number> {
-  const now = nowSeconds();
-  const { results } = await env.DB.prepare(
-    `SELECT id, r2_key, size, storage, expires_at FROM audio
-     WHERE cached = 1 AND expires_at IS NOT NULL AND expires_at <= ?
-     LIMIT 100`,
-  )
-    .bind(now)
-    .all<{
-      id: string;
-      r2_key: string | null;
-      size: number | null;
-      storage: string;
-      expires_at: number;
-    }>();
-  let cleaned = 0;
-  for (const row of results) {
-    if (!isExpired(row.expires_at, now)) continue; // 双重校验
-    if (row.storage === "r2" && row.r2_key && env.AUDIO) {
-      await env.AUDIO.delete(row.r2_key);
-    } else if (row.storage === "kv" && row.size) {
-      await deleteKvChunks(env, row.id, row.size);
-    }
-    await env.DB.prepare(
-      "UPDATE audio SET cached = 0, storage = 'proxy', r2_key = NULL WHERE id = ?",
-    )
-      .bind(row.id)
-      .run();
-    cleaned++;
-  }
-  return cleaned;
 }
 
 export class SyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {

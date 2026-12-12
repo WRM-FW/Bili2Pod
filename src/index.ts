@@ -8,7 +8,8 @@ import {
   freshAudioStream,
 } from "./download.ts";
 import { getRss } from "./rss.ts";
-import { cleanupExpired, SyncWorkflow } from "./sync.ts";
+import { cleanupExpired } from "./cleanup.ts";
+import { SyncWorkflow } from "./sync.ts";
 import type { AudioRow, Env, EpisodeRow, SourceRow } from "./types.ts";
 import { deriveToken, parseRange, timingSafeEqual } from "./util.ts";
 
@@ -292,7 +293,7 @@ export default {
     return new Response(assetRes.body, { status: assetRes.status, headers: h });
   },
 
-  // Cron（UTC 00:00 = 日本 09:00）只做 30 天过期清理；同步由 GitHub
+  // Cron（UTC 00:00 = 日本 09:00）只做存储清理（修剪/孤儿/到期/容量，见 cleanup.ts）；同步由 GitHub
   // Actions 执行（Workers 出口被 B 站 412，派发同步只会写 last_error）。
   async scheduled(
     _event: ScheduledController,

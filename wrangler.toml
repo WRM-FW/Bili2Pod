@@ -5,7 +5,7 @@ workers_dev = true
 
 [vars]
 # 存储模式：r2（音频落盘 R2，保留 30 天；开通 R2 需绑支付方式，
-#          免费额度内 $0，超额自动计费，代码内有 8GB 容量守卫）
+#          免费额度内 $0，超额自动计费；R2 >9GB 最旧优先淘汰到 ≤8.5GB）
 #          proxy/kv 为旧模式代码保留兼容，不再推荐
 STORAGE_MODE = "r2"
 # RSS 内链固定公开域名（部署时改成自己的域名，避免 workers.dev 漂移；
@@ -18,7 +18,8 @@ directory = "./public"
 binding = "ASSETS"
 run_worker_first = ["/*"]
 
-# Worker Cron 只做 30 天过期清理；每日同步由 GitHub Actions 执行（Workers 出口被 B 站 412）。
+# Worker Cron 只做存储清理（每源留最新20集/孤儿/30天到期/9GB容量淘汰）；
+# 每日同步由 GitHub Actions 执行（Workers 出口被 B 站 412）。
 [triggers]
 crons = ["0 0 * * *"]
 

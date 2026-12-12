@@ -2,6 +2,7 @@
 // Cookie 只进不出：更新接口校验登录态后加密存 D1，状态接口只回是否有效/昵称。
 
 import { BiliClient } from "./bili.ts";
+import { cleanupStorage, deleteSourceCascade } from "./cleanup.ts";
 import { handleIngest } from "./ingest.ts";
 import { publicOrigin, regenerateRss } from "./rss.ts";
 import {
@@ -215,13 +216,9 @@ export async function handleApi(
         return json({ source: await sourceView(env, fresh!, origin) });
       }
       if (!sub && method === "DELETE") {
-        // 只删源与关联，节目元数据保留（30 天策略/其他源共享）
-        await env.DB.batch([
-          env.DB.prepare("DELETE FROM rss_cache WHERE source_id = ?").bind(id),
-          env.DB.prepare("DELETE FROM source_episodes WHERE source_id = ?").bind(id),
-          env.DB.prepare("DELETE FROM sources WHERE id = ?").bind(id),
-        ]);
-        return json({ ok: true });
+        // 级联删：仅属于该源的 episode/audio 一并删（R2/KV+DB），共享集保留
+        const r = await deleteSourceCascade(env, id);
+        return json({ ok: true, ...r });
       }
       if (sub === "/rotate-token" && method === "POST") {
         await env.DB.prepare(
@@ -241,6 +238,11 @@ export async function handleApi(
           ? json({ ok: true, dispatched: true, message: "已触发 GitHub Actions 同步，约几分钟后刷新" })
           : json({ ok: false, dispatched: false, error: sync.error }, 409);
       }
+    }
+
+    if (path === "/api/cleanup" && method === "POST") {
+      // 手动触发存储清理：修剪每源最新 20 集 + 孤儿 + 到期 + 容量淘汰
+      return json({ ok: true, ...(await cleanupStorage(env)) });
     }
 
     if (path === "/api/sync" && method === "POST") {

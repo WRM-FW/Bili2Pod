@@ -39,14 +39,14 @@ test("ingest 节目校验：非法 bvid/cid 拒绝，缺字段给默认值", () 
   }
 });
 
-test("ingest 容量守卫：8GB 上限、替换扣除旧副本", () => {
+test("ingest 容量守卫：9GB 上限、替换扣除旧副本", () => {
   assert.equal(capacityAllows(0, 100), true);
-  assert.equal(capacityAllows(8 * GB - 100, 100), true); // 恰好到上限
-  assert.equal(capacityAllows(8 * GB - 100, 101), false);
-  assert.equal(capacityAllows(8 * GB, 1), false);
+  assert.equal(capacityAllows(9 * GB - 100, 100), true); // 恰好到上限
+  assert.equal(capacityAllows(9 * GB - 100, 101), false);
+  assert.equal(capacityAllows(9 * GB, 1), false);
   // 重传同集：旧副本 200 扣除后可容纳 200
-  assert.equal(capacityAllows(8 * GB, 200, 200), true);
-  assert.equal(capacityAllows(8 * GB, 201, 200), false);
+  assert.equal(capacityAllows(9 * GB, 200, 200), true);
+  assert.equal(capacityAllows(9 * GB, 201, 200), false);
 });
 
 test("ingest R2 key 与占位标题判定", () => {
