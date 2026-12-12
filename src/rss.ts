@@ -45,38 +45,55 @@ export function buildRssXml(
   origin: string,
   token: string,
 ): string {
-  const channelCover = source.cover
-    ? `${origin}/cover/${source.id}/${token}/channel.jpg`
-    : "";
+  // Apple Podcasts 必需频道方形封面；节目封面代理曾 404，统一用频道封面。
+  const cover = `${origin}/podcast-cover.png`;
+  const rssUrl = `${origin}/rss/${source.id}/${token}.xml`;
+  const title = source.title || "Bili2Pod";
+  const summary = `${title} - Bili2Pod 私人播客`;
   const items = episodes
     .map((ep) => {
       const audioUrl = `${origin}/a/${source.id}/${token}/${ep.audio_id}.m4a`;
-      const coverUrl = ep.cover
-        ? `${origin}/cover/${source.id}/${token}/${ep.episode_id}.jpg`
-        : channelCover;
       const pub = new Date(ep.pubdate * 1000).toUTCString();
       return `    <item>
       <title>${escapeXml(ep.title)}</title>
-      <description>${escapeXml(ep.description)}</description>
+      <description>${escapeXml(ep.description || ep.title)}</description>
+      <itunes:summary>${escapeXml(ep.description || ep.title)}</itunes:summary>
       <guid isPermaLink="false">${escapeXml(ep.bvid)}:${ep.cid}</guid>
       <pubDate>${pub}</pubDate>
       <enclosure url="${escapeXml(audioUrl)}" length="${ep.size}" type="audio/mp4"/>
       <itunes:duration>${formatDuration(ep.duration)}</itunes:duration>
-      <itunes:explicit>false</itunes:explicit>${coverUrl ? `\n      <itunes:image href="${escapeXml(coverUrl)}"/>` : ""}
+      <itunes:episodeType>full</itunes:episodeType>
+      <itunes:explicit>false</itunes:explicit>
+      <itunes:image href="${escapeXml(cover)}"/>
     </item>`;
     })
     .join("\n");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+<!-- bili2pod-rss-v2 -->
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
-    <title>${escapeXml(source.title || "Bili2Pod")}</title>
+    <title>${escapeXml(title)}</title>
     <link>https://www.bilibili.com/</link>
-    <description>${escapeXml(source.title || "Bili2Pod 私人播客")}</description>
+    <atom:link href="${escapeXml(rssUrl)}" rel="self" type="application/rss+xml"/>
+    <description>${escapeXml(summary)}</description>
     <language>zh-cn</language>
+    <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>
+    <image>
+      <url>${escapeXml(cover)}</url>
+      <title>${escapeXml(title)}</title>
+      <link>https://www.bilibili.com/</link>
+    </image>
     <itunes:author>Bili2Pod</itunes:author>
+    <itunes:summary>${escapeXml(summary)}</itunes:summary>
+    <itunes:owner>
+      <itunes:name>Bili2Pod</itunes:name>
+    </itunes:owner>
+    <itunes:image href="${escapeXml(cover)}"/>
+    <itunes:category text="Leisure"/>
+    <itunes:type>episodic</itunes:type>
     <itunes:block>Yes</itunes:block>
-    <itunes:explicit>false</itunes:explicit>${channelCover ? `\n    <itunes:image href="${escapeXml(channelCover)}"/>` : ""}
+    <itunes:explicit>false</itunes:explicit>
 ${items}
   </channel>
 </rss>
@@ -123,7 +140,8 @@ export async function getRss(
   if (
     cached &&
     cached.origin === origin &&
-    cached.token_version === source.token_version
+    cached.token_version === source.token_version &&
+    cached.xml.includes("bili2pod-rss-v2")
   ) {
     return cached.xml;
   }

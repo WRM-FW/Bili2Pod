@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { mixinKey, normalizeVideo, signWbi } from "../src/bili.ts";
+import { interpretNavLogin, mixinKey, normalizeVideo, signWbi } from "../src/bili.ts";
 import { md5 } from "../src/md5.ts";
 import { buildRssXml } from "../src/rss.ts";
 import type { SourceRow } from "../src/types.ts";
@@ -143,10 +143,38 @@ test("RSS 生成：guid 稳定、enclosure 真实大小、itunes:block", () => {
   assert.match(xml, /测试&lt;UP&gt;/);
   assert.match(xml, /标题 &amp; 符号/);
   assert.match(xml, /<pubDate>Tue, 14 Nov 2023 22:13:20 GMT<\/pubDate>/);
+  assert.match(xml, /<itunes:image href="https:\/\/bili2pod\.example\.workers\.dev\/podcast-cover\.png"\/>/);
+  assert.match(xml, /<itunes:category text="Leisure"\/>/);
+  assert.match(xml, /<itunes:summary>/);
+  assert.match(xml, /<itunes:owner>/);
+  assert.match(xml, /<itunes:type>episodic<\/itunes:type>/);
+  assert.match(xml, /<atom:link href="https:\/\/bili2pod\.example\.workers\.dev\/rss\/src1\/tok123\.xml" rel="self"/);
+  assert.match(xml, /<itunes:episodeType>full<\/itunes:episodeType>/);
+  assert.doesNotMatch(xml, /\/cover\//);
 });
 
 test("KV 缓存优先级：收藏夹/稍后再看先于 UP", () => {
   assert.ok(cachePriorityForSourceType("fav") < cachePriorityForSourceType("up"));
   assert.ok(cachePriorityForSourceType("watchlater") < cachePriorityForSourceType("up"));
   assert.equal(cachePriorityForSourceType("fav"), cachePriorityForSourceType("watchlater"));
+});
+
+test("nav 登录判定：风控 inconclusive、明确未登录才失效", () => {
+  const ok = interpretNavLogin(200, { code: 0, data: { isLogin: true, uname: "u", mid: 1 } });
+  assert.equal(ok.loggedIn, true);
+  assert.equal(ok.inconclusive, false);
+  const out = interpretNavLogin(200, { code: 0, data: { isLogin: false } });
+  assert.equal(out.loggedIn, false);
+  assert.equal(out.inconclusive, false);
+  for (const [status, json] of [
+    [412, null],
+    [200, { code: -352, message: "风控", data: {} }],
+    [200, { code: -799, message: "请求频繁", data: {} }],
+    [503, null],
+  ] as const) {
+    const r = interpretNavLogin(status, json);
+    assert.equal(r.loggedIn, false);
+    assert.equal(r.inconclusive, true);
+    assert.equal(r.status, status);
+  }
 });
