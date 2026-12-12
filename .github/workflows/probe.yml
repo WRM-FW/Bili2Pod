@@ -1,0 +1,38 @@
+name: probe-bilibili-egress
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/probe.yml"
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe Bilibili API egress (no cookie)
+        run: |
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          probe() {
+            url="$1"
+            body=$(curl -s -m 20 -A "$UA" -H "Referer: https://www.bilibili.com/" -w "\n%{http_code}" "$url" || echo "CURL_FAIL")
+            status=$(echo "$body" | tail -n1)
+            code=$(echo "$body" | head -n1 | grep -o '"code":-\?[0-9]*' | head -n1)
+            echo "$url -> HTTP $status $code" | tee -a probe-result.txt
+            sleep 2
+          }
+          echo "probe run $(date -u +%FT%TZ) runner_ip=$(curl -s -m 10 https://api.ipify.org)" > probe-result.txt
+          probe "https://api.bilibili.com/x/web-interface/nav"
+          probe "https://api.bilibili.com/x/web-interface/view?bvid=BV18eyUzJEHm"
+          probe "https://api.bilibili.com/x/space/wbi/arc/search?mid=2&ps=5&pn=1"
+          probe "https://www.bilibili.com/x/web-interface/nav"
+          probe "https://app.bilibili.com/x/v2/view?bvid=BV18eyUzJEHm"
+          cat probe-result.txt
+      - name: Commit result back
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add probe-result.txt
+          git commit -m "probe result [skip ci]" || echo "no change"
+          git push
