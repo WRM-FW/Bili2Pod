@@ -1,96 +1,248 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bili2Pod 管理后台</title>
+<title>Bili2Pod — B 站私人播客</title>
+<link rel="icon" href="/podcast-cover.png">
 <style>
-  :root { color-scheme: light dark; --bd: #8884; }
-  body { font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-         max-width: 960px; margin: 0 auto; padding: 16px; line-height: 1.5; }
-  h1 { font-size: 22px; } h2 { font-size: 17px; margin-top: 28px; }
-  .card { border: 1px solid var(--bd); border-radius: 10px; padding: 14px; margin: 10px 0; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  input, select, textarea, button { font: inherit; padding: 7px 10px; border-radius: 8px;
-    border: 1px solid var(--bd); background: transparent; color: inherit; }
-  button { cursor: pointer; } button.primary { background: #00a1d6; color: #fff; border: none; }
-  button.danger { color: #e33; }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  td, th { border-bottom: 1px solid var(--bd); padding: 6px 4px; text-align: left;
-           vertical-align: top; word-break: break-all; }
-  .muted { opacity: .65; font-size: 13px; }
-  .err { color: #e33; } .ok { color: #2a2; }
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-  .stat b { font-size: 20px; display: block; }
-  code { font-size: 12px; word-break: break-all; }
+  :root{
+    --bg:#f6f7f9; --surface:#fff; --surface2:#eef1f5; --text:#16181d; --muted:#68707d;
+    --border:#e2e6ec; --accent:#00a1d6; --accent-dark:#0084b5; --pink:#fb7299;
+    --ok:#1a9e54; --err:#d93a3a; --warn:#c77d0a;
+    --shadow:0 1px 2px rgba(16,24,40,.05),0 8px 24px -12px rgba(16,24,40,.14);
+    --radius:14px;
+  }
+  html[data-theme="dark"]{
+    --bg:#101216; --surface:#191c22; --surface2:#22262f; --text:#eef1f6; --muted:#9aa3b2;
+    --border:#2b303b; --accent:#2cb6e8; --accent-dark:#2cb6e8;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px -12px rgba(0,0,0,.6);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.55;-webkit-font-smoothing:antialiased}
+  a{color:var(--accent)}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 20px 64px}
+  /* 顶部品牌栏 */
+  header.top{position:sticky;top:0;z-index:10;backdrop-filter:blur(10px);
+    background:color-mix(in srgb,var(--bg) 82%,transparent);border-bottom:1px solid var(--border)}
+  .top-in{max-width:1080px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:12px}
+  .logo{width:36px;height:36px;border-radius:9px;object-fit:cover;box-shadow:var(--shadow)}
+  .brand{font-weight:700;font-size:17px;letter-spacing:.2px}
+  .brand small{display:block;font-weight:400;font-size:12px;color:var(--muted);line-height:1.2}
+  .badge{font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--border);
+    background:var(--surface);color:var(--muted);white-space:nowrap}
+  .badge b{color:var(--ok);font-weight:600}
+  .spacer{flex:1}
+  .icon-btn{width:38px;height:38px;border-radius:10px;border:1px solid var(--border);
+    background:var(--surface);color:var(--text);cursor:pointer;font-size:16px;line-height:1}
+  /* 大标题区 */
+  .hero{padding:44px 0 8px}
+  .hero h1{font-size:clamp(28px,5vw,42px);line-height:1.15;margin:0 0 10px;letter-spacing:-.5px}
+  .hero h1 .grad{background:linear-gradient(90deg,var(--accent),var(--pink));
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .hero p{margin:0;color:var(--muted);font-size:16px;max-width:640px}
+  /* 规格条 */
+  .specs{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--border);
+    border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;margin:26px 0 8px;
+    box-shadow:var(--shadow)}
+  .spec{background:var(--surface);padding:16px 18px}
+  .spec .k{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+  .spec .v{font-size:22px;font-weight:700;margin-top:2px;word-break:break-all}
+  .spec .s{font-size:12px;color:var(--muted)}
+  @media(max-width:760px){.specs{grid-template-columns:repeat(2,1fr)}}
+  /* 卡片与区块 */
+  section{margin-top:34px}
+  section>h2{font-size:20px;margin:0 0 4px}
+  section>.sub{color:var(--muted);font-size:14px;margin:0 0 14px}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+    box-shadow:var(--shadow);padding:18px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+  .feat h3{margin:0 0 6px;font-size:15px}
+  .feat p{margin:0;color:var(--muted);font-size:14px}
+  .feat .tag{display:inline-block;font-size:11px;color:var(--accent);border:1px solid var(--border);
+    padding:1px 8px;border-radius:999px;margin-top:10px;background:var(--surface2)}
+  /* 表单 */
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  input,select,textarea{font:inherit;color:var(--text);background:var(--surface);
+    border:1px solid var(--border);border-radius:10px;padding:9px 12px;outline:none}
+  input:focus,select:focus,textarea:focus{border-color:var(--accent);
+    box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+  textarea{width:100%;resize:vertical}
+  button{font:inherit;cursor:pointer;border-radius:10px;padding:9px 14px;
+    border:1px solid var(--border);background:var(--surface);color:var(--text)}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  button.primary:hover{background:var(--accent-dark)}
+  button.danger{color:var(--err)}
+  button.small{padding:6px 10px;font-size:13px;border-radius:8px}
+  .muted{color:var(--muted);font-size:13px}
+  .err{color:var(--err)} .ok{color:var(--ok)}
+  code{font-size:12px;word-break:break-all;background:var(--surface2);
+    padding:6px 8px;border-radius:8px}
+  /* 订阅源表格行（下载管理器式） */
+  .src-list{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+    box-shadow:var(--shadow);overflow:hidden}
+  .src-head,.src-row{display:grid;grid-template-columns:44px 1.6fr .8fr 1fr 1.4fr;gap:12px;
+    align-items:center;padding:12px 16px}
+  .src-head{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;
+    border-bottom:1px solid var(--border);background:var(--surface2)}
+  .src-row{border-bottom:1px solid var(--border)}
+  .src-row:last-child{border-bottom:none}
+  .src-row:hover{background:var(--surface2)}
+  .src-cover{width:44px;height:44px;border-radius:10px;object-fit:cover;background:var(--surface2)}
+  .src-title{font-weight:600}
+  .src-meta{font-size:12px;color:var(--muted);word-break:break-all}
+  .pill{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;
+    border:1px solid var(--border);background:var(--surface2);white-space:nowrap}
+  .pill.on{color:var(--ok)} .pill.off{color:var(--warn)}
+  .src-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .src-rss{grid-column:1/-1;display:flex;gap:8px;align-items:center}
+  .src-rss code{flex:1}
+  @media(max-width:860px){
+    .src-head{display:none}
+    .src-row{grid-template-columns:44px 1fr}
+    .src-actions{justify-content:flex-start}
+  }
+  /* 节目表 */
+  .tbl-wrap{overflow-x:auto;background:var(--surface);border:1px solid var(--border);
+    border-radius:var(--radius);box-shadow:var(--shadow)}
+  table{width:100%;border-collapse:collapse;font-size:14px;min-width:640px}
+  th{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;
+    text-align:left;background:var(--surface2)}
+  td,th{padding:10px 14px;border-bottom:1px solid var(--border);vertical-align:top}
+  tr:last-child td{border-bottom:none}
+  footer{margin-top:48px;color:var(--muted);font-size:13px;border-top:1px solid var(--border);
+    padding-top:18px;display:flex;gap:14px;flex-wrap:wrap}
 </style>
 </head>
 <body>
-<h1>Bili2Pod 管理后台</h1>
-
-<div id="login" class="card">
-  <div class="row">
-    <input id="adminToken" type="password" placeholder="ADMIN_TOKEN" style="flex:1">
-    <button class="primary" onclick="login()">登录</button>
+<header class="top">
+  <div class="top-in">
+    <img class="logo" src="/podcast-cover.png" alt="Bili2Pod">
+    <div class="brand">Bili2Pod<small>B 站私人播客 · 管理后台</small></div>
+    <span class="badge" id="statusBadge">未登录</span>
+    <div class="spacer"></div>
+    <span class="badge">免费开源 · <b>GPL-3.0</b></span>
+    <button class="icon-btn" id="themeBtn" title="切换浅色/深色" onclick="toggleTheme()">◐</button>
   </div>
-  <p class="muted">令牌只存在本页 sessionStorage，关标签页即失效。</p>
-  <p id="loginErr" class="err"></p>
-</div>
+</header>
 
-<div id="main" hidden>
-  <h2>概览</h2>
-  <div class="stats" id="stats"></div>
-  <div class="row" style="margin-top:10px">
-    <button class="primary" onclick="syncAll()">立即同步全部订阅源</button>
-    <button onclick="refresh()">刷新</button>
-    <span id="syncMsg" class="muted"></span>
+<div class="wrap">
+  <div class="hero">
+    <h1>把 B 站装进<br><span class="grad">苹果播客</span>里听。</h1>
+    <p>UP 主、收藏夹、稍后再看，各自生成一条私人 RSS。每日自动同步，音频落盘保留 30 天，在 Apple Podcasts 里订阅收听。</p>
   </div>
 
-  <h2>订阅源</h2>
-  <div id="sources"></div>
-
-  <div class="card">
-    <h3 style="margin-top:0">添加订阅源</h3>
+  <div id="login" class="card" style="margin-top:24px">
     <div class="row">
-      <select id="newType" onchange="onTypeChange()">
-        <option value="up">UP 主</option>
-        <option value="fav">收藏夹</option>
-        <option value="watchlater">稍后再看</option>
-      </select>
-      <input id="newInput" placeholder="UID 或 UP 主主页 URL" style="flex:1">
-      <button class="primary" onclick="addSource()">添加</button>
+      <input id="adminToken" type="password" placeholder="ADMIN_TOKEN" style="flex:1;min-width:200px">
+      <button class="primary" onclick="login()">登录后台</button>
     </div>
-    <div class="row" id="favRow" hidden style="margin-top:8px">
-      <button onclick="loadFavFolders()">拉取我的收藏夹列表</button>
-      <select id="favSelect" style="flex:1"></select>
-    </div>
-    <p id="addMsg" class="muted"></p>
+    <p class="muted" style="margin-bottom:0">令牌只存在本页 sessionStorage，关标签页即失效。</p>
+    <p id="loginErr" class="err"></p>
   </div>
 
-  <h2>B 站 Cookie</h2>
-  <div class="card">
-    <p id="cookieStatus" class="muted">检查中…</p>
-    <textarea id="cookieInput" rows="3" style="width:100%"
-      placeholder="粘贴 B 站 Cookie（浏览器登录 bilibili.com 后从开发者工具复制，需含 SESSDATA）"></textarea>
-    <div class="row" style="margin-top:8px">
-      <button class="primary" onclick="saveCookie()">校验并保存</button>
-      <span class="muted">Cookie 经 AES-GCM 加密存 D1，不回显、不进日志/RSS。</span>
+  <div id="main" hidden>
+    <div class="specs" id="specs"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" onclick="syncAll()">立即同步全部订阅源</button>
+      <button onclick="refresh()">刷新数据</button>
+      <span id="syncMsg" class="muted"></span>
     </div>
-    <p id="cookieMsg" class="muted"></p>
+
+    <section>
+      <h2>订阅源</h2>
+      <p class="sub">每条源一条独立 RSS，只保留最新 10 集。复制 RSS 到 Apple Podcasts「通过 URL 添加节目」即可订阅。</p>
+      <div class="src-list">
+        <div class="src-head"><span></span><span>名称</span><span>类型</span><span>状态</span><span style="text-align:right">操作</span></div>
+        <div id="sources"></div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h3 style="margin-top:0">添加订阅源</h3>
+        <div class="row">
+          <select id="newType" onchange="onTypeChange()">
+            <option value="up">UP 主</option>
+            <option value="fav">收藏夹</option>
+            <option value="watchlater">稍后再看</option>
+          </select>
+          <input id="newInput" placeholder="UID 或 UP 主主页 URL" style="flex:1;min-width:200px">
+          <button class="primary" onclick="addSource()">添加</button>
+        </div>
+        <div class="row" id="favRow" hidden style="margin-top:8px">
+          <button onclick="loadFavFolders()">拉取我的收藏夹列表</button>
+          <select id="favSelect" style="flex:1"></select>
+        </div>
+        <p id="addMsg" class="muted"></p>
+      </div>
+    </section>
+
+    <section>
+      <h2>它是怎么工作的</h2>
+      <p class="sub">抓取、存储、播放三层分离，全部跑在免费额度内。</p>
+      <div class="grid">
+        <div class="card feat"><h3>每日自动同步</h3>
+          <p>GitHub Actions 每天日本时间 09:00 抓取新视频，下载 AAC 音频回写存储。</p>
+          <span class="tag">Actions 抓取</span></div>
+        <div class="card feat"><h3>音频落盘 30 天</h3>
+          <p>音频存入 Cloudflare R2，原视频删除或同步失败也不会提前消失。</p>
+          <span class="tag">R2 存储</span></div>
+        <div class="card feat"><h3>私人 RSS</h3>
+          <p>每条源独立随机 token，只保留最新 10 集，简介附原视频链接。</p>
+          <span class="tag">Apple Podcasts</span></div>
+        <div class="card feat"><h3>免费、开源、无账号</h3>
+          <p>代码公开，GPL-3.0 协议。没有广告、没有付费墙，数据只在你自己的账号里。</p>
+          <span class="tag">GPL-3.0</span></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>B 站 Cookie</h2>
+      <p class="sub">收藏夹与稍后再看需要登录态。Cookie 加密存 D1，不回显、不进日志与 RSS；同步抓取以 GitHub Actions Secret 为准。</p>
+      <div class="card">
+        <p id="cookieStatus" class="muted" style="margin-top:0">检查中…</p>
+        <textarea id="cookieInput" rows="3"
+          placeholder="粘贴 B 站 Cookie（浏览器登录 bilibili.com 后从开发者工具复制，需含 SESSDATA）"></textarea>
+        <div class="row" style="margin-top:8px">
+          <button class="primary" onclick="saveCookie()">校验并保存</button>
+          <span class="muted">AES-GCM 加密存储。</span>
+        </div>
+        <p id="cookieMsg" class="muted"></p>
+      </div>
+    </section>
+
+    <section>
+      <h2>节目</h2>
+      <p class="sub">最近收录的节目与音频落盘状态。</p>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>标题</th><th>BV 号</th><th>发布时间</th><th>音频</th><th>大小</th><th>过期</th></tr></thead>
+          <tbody id="episodes"></tbody>
+        </table>
+      </div>
+    </section>
   </div>
 
-  <h2>节目</h2>
-  <div class="card" style="overflow-x:auto">
-    <table>
-      <thead><tr><th>标题</th><th>BV 号</th><th>发布时间</th><th>音频</th><th>大小</th><th>过期</th></tr></thead>
-      <tbody id="episodes"></tbody>
-    </table>
-  </div>
+  <footer>
+    <span>Bili2Pod · GPL-3.0</span>
+    <span>与哔哩哔哩、Apple、Cloudflare 无隶属关系</span>
+    <span>仅供个人学习使用</span>
+  </footer>
 </div>
 
 <script>
 const $ = (id) => document.getElementById(id);
 let token = sessionStorage.getItem("adminToken") || "";
+
+/* 主题：localStorage 记忆，默认跟随系统 */
+function applyTheme(t){ document.documentElement.dataset.theme = t;
+  localStorage.setItem("bili2pod-theme", t); }
+function toggleTheme(){ applyTheme(
+  document.documentElement.dataset.theme === "dark" ? "light" : "dark"); }
+applyTheme(localStorage.getItem("bili2pod-theme") ||
+  (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
 
 async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -107,6 +259,12 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
 const fmtBytes = (n) => !n ? "-" :
   n > 1e9 ? (n/1e9).toFixed(2)+" GB" : n > 1e6 ? (n/1e6).toFixed(1)+" MB" : (n/1e3).toFixed(0)+" KB";
 const fmtTime = (s) => s ? new Date(s*1000).toLocaleString("zh-CN") : "-";
+const typeName = { up:"UP 主", fav:"收藏夹", watchlater:"稍后再看" };
+/* RSS 链接始终用当前访问域名展示（如 pod.quackbridge.us.ci） */
+const rssOf = (s) => {
+  try { const u = new URL(s.rssUrl); return location.origin + u.pathname; }
+  catch { return s.rssUrl; }
+};
 
 async function login() {
   token = $("adminToken").value.trim();
@@ -114,6 +272,7 @@ async function login() {
     await api("/api/stats");
     sessionStorage.setItem("adminToken", token);
     $("login").hidden = true; $("main").hidden = false;
+    $("statusBadge").innerHTML = "<b>●</b> 已登录";
     refresh();
   } catch (e) { $("loginErr").textContent = "登录失败：" + e.message; }
 }
@@ -123,41 +282,40 @@ async function refresh() {
     api("/api/stats"), api("/api/sources"), api("/api/episodes?limit=50"),
   ]);
   const byType = stats.sourcesByType || {};
-  $("stats").innerHTML = [
-    ["UP 主订阅", byType.up || 0], ["收藏夹订阅", byType.fav || 0],
-    ["稍后再看", byType.watchlater ? "已添加" : "未添加"],
-    ["节目总数", stats.episodeCount],
-    ["KV 缓存音频", (stats.kvCachedCount ?? stats.cachedCount) + " 期 / " + fmtBytes(stats.kvUsedBytes ?? stats.cachedBytes) + "（上限约 900MB）"],
-    ["存储模式", stats.storageMode],
-    ["最近同步", stats.lastSyncRun ? fmtTime(stats.lastSyncRun.started_at) +
-      "（" + stats.lastSyncRun.status + "）" : "从未"],
-    ["Cookie", stats.cookieSet ? "已设置" : "未设置"],
-  ].map(([k,v]) => `<div class="card stat"><b>${esc(v)}</b>${esc(k)}</div>`).join("");
+  const srcCount = Object.values(byType).reduce((a,b)=>a+b,0);
+  const ready = (stats.audioByStatus || []).find(a => a.status === "ready");
+  $("specs").innerHTML = [
+    ["订阅源", srcCount, `UP ${byType.up||0} · 收藏夹 ${byType.fav||0} · 稍后再看 ${byType.watchlater?1:0}`],
+    ["节目", stats.episodeCount, `已落盘 ${ready ? ready.n : 0} 集`],
+    ["存储", fmtBytes(stats.cachedBytes), `模式 ${stats.storageMode} · 保留 30 天`],
+    ["上次同步", stats.lastSyncRun ? fmtTime(stats.lastSyncRun.started_at).split(" ")[0] : "从未",
+      stats.lastSyncRun ? fmtTime(stats.lastSyncRun.started_at) + "（" + stats.lastSyncRun.status + "）" : "每日 09:00 JST"],
+  ].map(([k,v,s]) => `<div class="spec"><div class="k">${esc(k)}</div>
+    <div class="v">${esc(v)}</div><div class="s">${esc(s)}</div></div>`).join("");
 
   $("sources").innerHTML = sources.sources.map((s) => `
-    <div class="card">
-      <div class="row">
-        <b>${esc(s.title)}</b>
-        <span class="muted">${esc(s.type)} · ${esc(s.external_id)} · ${s.enabled ? "启用" : "已暂停"}</span>
+    <div class="src-row">
+      <img class="src-cover" src="${esc(s.cover || "/podcast-cover.png")}" alt=""
+           onerror="this.src='/podcast-cover.png'">
+      <div><div class="src-title">${esc(s.title)}</div>
+        <div class="src-meta">${esc(s.external_id)} · 上次同步 ${fmtTime(s.last_sync_at)}
+        ${s.last_error ? `· <span class="err">${esc(s.last_error)}</span>` : ""}</div></div>
+      <span><span class="pill">${esc(typeName[s.type] || s.type)}</span></span>
+      <span><span class="pill ${s.enabled ? "on" : "off"}">${s.enabled ? "● 启用" : "● 已暂停"}</span></span>
+      <div class="src-actions">
+        <button class="small" onclick="syncOne('${s.id}')">同步</button>
+        <button class="small" onclick="toggleSource('${s.id}', ${s.enabled ? 0 : 1})">${s.enabled ? "暂停" : "恢复"}</button>
+        <button class="small" onclick="rotateToken('${s.id}')">换 Token</button>
+        <button class="small danger" onclick="deleteSource('${s.id}')">删除</button>
       </div>
-      <div class="muted">上次同步 ${fmtTime(s.last_sync_at)}
-        ${s.last_error ? `· <span class="err">${esc(s.last_error)}</span>` : ""}</div>
-      <div class="row" style="margin-top:6px">
-        <code style="flex:1">${esc(s.rssUrl)}</code>
-        <button onclick="copyText('${esc(s.rssUrl)}')">复制 RSS</button>
-      </div>
-      <div class="row" style="margin-top:6px">
-        <button onclick="syncOne('${s.id}')">手动同步</button>
-        <button onclick="toggleSource('${s.id}', ${s.enabled ? 0 : 1})">${s.enabled ? "暂停" : "恢复"}</button>
-        <button onclick="rotateToken('${s.id}')">重新生成 Token</button>
-        <button class="danger" onclick="deleteSource('${s.id}')">删除</button>
-      </div>
-    </div>`).join("") || '<p class="muted">暂无订阅源</p>';
+      <div class="src-rss"><code>${esc(rssOf(s))}</code>
+        <button class="small primary" onclick="copyText('${esc(rssOf(s))}')">复制 RSS</button></div>
+    </div>`).join("") || '<div class="src-row"><span class="muted">暂无订阅源，在下方添加。</span></div>';
 
   $("episodes").innerHTML = episodes.episodes.map((e) => `
     <tr><td>${esc(e.title)}${e.audio_error ? `<div class="err">${esc(e.audio_error)}</div>` : ""}</td>
     <td>${esc(e.bvid)}</td><td>${fmtTime(e.pubdate)}</td>
-    <td>${esc(e.audio_status || "-")}${e.cached ? "（已缓存）" : ""}</td>
+    <td>${esc(e.audio_status || "-")}${e.cached ? "（已落盘）" : ""}</td>
     <td>${fmtBytes(e.size)}</td><td>${fmtTime(e.expires_at)}</td></tr>`).join("")
     || '<tr><td colspan="6" class="muted">暂无节目，添加订阅源后手动同步</td></tr>';
 
@@ -169,6 +327,7 @@ async function checkCookie() {
     const s = await api("/api/cookie/status");
     $("cookieStatus").innerHTML = !s.set ? "未设置 Cookie（收藏夹/稍后再看需要）"
       : s.valid ? `<span class="ok">Cookie 有效，账号：${esc(s.uname)}</span>`
+      : s.inconclusive ? '<span class="muted">Cookie 已保存，校验被风控拦截，待同步验证</span>'
       : '<span class="err">Cookie 已失效，请更新</span>';
   } catch (e) { $("cookieStatus").textContent = "状态检查失败：" + e.message; }
 }
@@ -233,7 +392,7 @@ async function saveCookie() {
     const r = await api("/api/cookie", { method: "POST",
       body: JSON.stringify({ cookie: $("cookieInput").value }) });
     $("cookieInput").value = "";
-    $("cookieMsg").textContent = "已保存，账号：" + r.uname;
+    $("cookieMsg").textContent = r.warning || ("已保存，账号：" + r.uname);
     refresh();
   } catch (e) { $("cookieMsg").textContent = e.message; }
 }

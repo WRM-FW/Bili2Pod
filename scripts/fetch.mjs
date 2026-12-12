@@ -6,7 +6,7 @@
 // 环境变量：
 //   BILI_COOKIE   B 站登录 Cookie（Actions Secret，绝不打印）
 //   INGEST_TOKEN  Worker ADMIN_TOKEN（Actions Secret，绝不打印）
-//   WORKER_BASE   Worker 地址，默认 https://bili2pod.opveesv.workers.dev
+//   WORKER_BASE   Worker 地址（必填，如 https://bili2pod.<你的子域>.workers.dev）
 //   MAX_DOWNLOADS_PER_RUN / MAX_EXPAND_PER_SOURCE  可选上限（默认 50/50）
 //
 // 行为：拉启用源与已存清单 -> 逐源拉列表（UP ps=30 / 收藏夹 ps=20 /
@@ -565,7 +565,8 @@ async function syncSource(bili, ingest, source, budget) {
 async function main() {
   const cookie = process.env.BILI_COOKIE ?? "";
   const token = process.env.INGEST_TOKEN || process.env.ADMIN_TOKEN || "";
-  const base = process.env.WORKER_BASE || "https://bili2pod.opveesv.workers.dev";
+  const base = process.env.WORKER_BASE || "";
+  if (!base) throw new Error("缺少 WORKER_BASE 环境变量");
   if (!token) throw new Error("缺少 INGEST_TOKEN 环境变量");
   if (!cookie) log("警告：未设置 BILI_COOKIE，收藏夹/稍后再看将失败，UP 源也可能被风控");
 

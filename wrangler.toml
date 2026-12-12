@@ -4,11 +4,9 @@ compatibility_date = "2026-12-01"
 workers_dev = true
 
 [vars]
-# 存储模式（零绑卡定版）：proxy（默认，不绑卡不用 R2；播放时实时向 B 站
-#          取直链 Range 转发，同时把新节目优先分块缓存进下方 KV，
-#          收藏夹/稍后再看优先于 UP 源，容量不足跳过走代理）
-#          kv（同 proxy 的 KV 缓存行为，保留兼容）
-#          r2（可选落盘，需绑支付方式开通 R2 并取消下方 R2 注释）
+# 存储模式：r2（音频落盘 R2，保留 30 天；开通 R2 需绑支付方式，
+#          免费额度内 $0，超额自动计费，代码内有 8GB 容量守卫）
+#          proxy/kv 为旧模式代码保留兼容，不再推荐
 STORAGE_MODE = "r2"
 
 # 管理后台静态资源（public/），API/RSS/音频路由由 Worker 处理
@@ -17,7 +15,7 @@ directory = "./public"
 binding = "ASSETS"
 run_worker_first = ["/api/*", "/rss/*", "/a/*", "/cover/*"]
 
-# 每日同步：UTC 00:00 = 日本时间 09:00。Cron 只派发 Workflow，不直接跑同步。
+# Worker Cron 保留作兜底派发；正式每日同步由 GitHub Actions 执行（Workers 出口被 B 站 412）。
 [triggers]
 crons = ["0 0 * * *"]
 
@@ -27,16 +25,14 @@ database_name = "bili2pod"
 database_id = "bd7f930e-66de-4d5d-8b15-1b6798cb5d98"
 migrations_dir = "migrations"
 
-# KV 音频缓存层（免费 1GB / 单值 25MiB / 写 1000 次/天，无需绑卡）：
-# 部署前先 `wrangler kv namespace create CACHE_KV`，
-# 把返回的 id 填到下面（占位 id 仅供本地模拟/ dry-run）。
+# KV 命名空间（旧缓存层兼容保留）。Fork 部署时先
+# `wrangler kv namespace create CACHE_KV`，把返回的 id 填到下面。
 [[kv_namespaces]]
 binding = "CACHE_KV"
 id = "e93a0d3e52a94d58bd36efc5de4f06bd"
 
-# R2 音频存储（可选，默认不用）。开通 R2 需绑支付方式完成订阅 checkout，
-# 零绑卡定版不启用。如将来绑卡：先 `wrangler r2 bucket create bili2pod-audio`，
-# 取消下面注释并把 STORAGE_MODE 改为 "r2"。
+# R2 音频存储（默认启用）。开通 R2 需绑支付方式完成订阅 checkout；
+# Fork 部署时先 `wrangler r2 bucket create bili2pod-audio`。
 [[r2_buckets]]
 binding = "AUDIO"
 bucket_name = "bili2pod-audio"

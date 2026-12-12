@@ -1,165 +1,199 @@
 # Bili2Pod
 
-把 B 站 UP 主投稿、个人收藏夹、「稍后再看」转换为独立的 RSS 播客订阅源，
-在 iPhone Apple Podcasts 中收听。整个系统运行在 Cloudflare 免费计划上，
-**零绑卡、不用 R2**，不依赖本地电脑常驻。
+Bili2Pod 是一个自托管的私人播客工具：把哔哩哔哩（B 站）UP 主投稿、个人收藏夹和「稍后再看」转换成各自独立的 RSS 订阅源，音频以 AAC 保存到自己的 Cloudflare R2，再用 Apple Podcasts 等支持 RSS 的播客客户端通过 URL 订阅收听。
+
+它面向个人使用，不需要自己维护一台常驻服务器。抓取由 GitHub Actions 定时运行，Cloudflare Worker 负责管理后台、数据写入、RSS 和音频播放。
+
+> 本项目与哔哩哔哩、Apple、Cloudflare、GitHub 均无隶属或合作关系。部署前请先阅读文末的[隐私与安全](#隐私与安全)、[免责声明](#免责声明)和[许可证](#许可证)。
+
+## 功能
+
+- 三类订阅源：UP 主、收藏夹、「稍后再看」，每个源生成一条独立的私人 RSS。
+- 多 P 视频按分 P 展开，每 P 对应一期节目；同一视频被多个源引用时共享同一份音频。
+- 每条 RSS 只保留最新 10 集，节目简介中附原视频链接。
+- 每日日本时间（JST）09:00 自动同步，也可在 GitHub Actions 中手动触发。
+- 音频落盘到 R2，支持 Range 请求，可在播客客户端中拖动进度、断点续播。
+- 音频自首次成功拉取起保留 30 天；未满 30 天不会为腾出容量而提前删除。超过 30 天后音频副本会被清理，节目元数据仍保留。
+- RSS、音频和封面地址均带每源独立 token；后台可重新生成 token，旧 RSS 地址随即失效。
+- 中文管理后台：添加、启用/停用、删除订阅源，查看同步状态，复制 RSS 地址。
 
 ## 架构
 
-| 模块 | 技术 |
+```text
+GitHub Actions（scripts/fetch.mjs，每日 JST 09:00）
+    │  抓取 B 站列表与音频（使用自己的登录 Cookie）
+    ▼
+Cloudflare Worker ingest 接口（ADMIN_TOKEN 鉴权）
+    │  写入元数据、流式转存音频
+    ▼
+D1（订阅源 / 节目 / 同步记录 / RSS 缓存）   R2（AAC 音频）   KV（绑定保留）
+    │
+    ▼
+Cloudflare Worker（管理后台 / 私人 RSS / 音频播放）
+    │
+    ▼
+Apple Podcasts 等播客客户端
+```
+
+为什么抓取不放在 Worker 里：实测 B 站会对 Cloudflare Workers 出口 IP 返回 HTTP 412 拦截，即使带有效登录 Cookie 也一样。因此现行架构把抓取放在 GitHub Actions 出口完成，Worker 只负责 ingest、存储、RSS 与播放，不直接请求 B 站抓取接口。
+
+为什么需要自定义域名：`*.workers.dev` 在中国大陆通常无法访问，手机上的播客客户端拉不到 RSS 和音频。给 Worker 绑定自己域名下的子域名（例如 `pod.example.com`）后，后台、RSS 和音频都走该域名即可正常使用。GitHub Actions 回写 ingest 时可使用 `workers.dev` 地址或自定义域名。
+
+各组件分工：
+
+| 组件 | 用途 |
 |---|---|
-| 后端 | 单个 Cloudflare Worker（TypeScript） |
-| 管理后台 | Workers Static Assets（`public/` 原生 HTML/CSS/JS 中文界面） |
-| 数据库 | D1（订阅源、节目、音频状态、RSS 缓存、同步记录、加密 Cookie） |
-| 音频 | 代理转发（播放时实时取 B 站直链 Range 转发）+ KV 分块缓存 |
-| 定时同步 | Cron Triggers 派发 Workflows（一源一步、一期一步） |
+| GitHub Actions | 定时/手动运行 `scripts/fetch.mjs`，抓取列表、下载音频、回写 Worker |
+| Cloudflare Worker | 管理后台静态页、管理 API、ingest 接口、RSS、音频/封面播放 |
+| Cloudflare D1 | 订阅源、节目与音频元数据、同步记录、RSS 缓存、加密保存的 B 站 Cookie |
+| Cloudflare R2 | AAC 音频文件（`bili2pod-audio` bucket） |
+| Cloudflare KV | `CACHE_KV` 绑定，当前配置要求创建并绑定 |
 
-设计受免费档硬限制驱动：CPU 10ms/次调用、外部子请求 50/次。
-Cron 只派发 Workflow；RSS 同步后预生成缓存到 D1 `rss_cache` 表，
-请求时只校验 token 转发；音频流式转发不进内存。
-详见 `FEASIBILITY-CF.md`（免费额度核实）与
-`FEASIBILITY-BILI.md`（B 站接口真实验证）。
+## 部署
 
-## 零绑卡定版：代理 + KV 缓存（默认 `STORAGE_MODE=proxy`）
+### 前置条件
 
-- **代理播放**：同步时只存元数据、时长与音频大小；播放时 Worker 实时向
-  B 站 playurl 取新鲜直链（约 2 小时过期问题由此解决），把客户端 Range
-  带 Referer 转发给 CDN，流式返回 206。HEAD 由 Worker 用已存大小应答
-  （CDN 对 HEAD 返回 567 拦截页，实测）。
-- **KV 缓存**：新节目优先按 20MiB 分块缓存进 KV（免费 1GB、单值 25MiB、
-  写 1000 次/天，无需绑卡）。策略：KV 已用 <900MB 且单期 ≤200MB 才缓存；
-  **收藏夹/稍后再看源优先于 UP 源**占用缓存；容量不足或写失败自动跳过
-  走代理，不算同步失败。播放优先读 KV 分块，未缓存走代理。
-  1GB 约缓存 23 小时（95kbps）到 33 小时（66kbps）音频。
-- **可选 `r2` 模式**：代码保留，默认不用。开通 R2 需绑支付方式；
-  如将来绑卡，取消 `wrangler.toml` 中 R2 注释并改 `STORAGE_MODE="r2"`。
+- 一个 Cloudflare 账户，并已开通 R2（开通 R2 需要绑定支付方式，见[费用与免费额度](#费用与免费额度)）。
+- 一个 GitHub 账户和本仓库的副本（Fork 或克隆后推到自己的仓库），用于运行 Actions 同步。
+- 本地 Node.js 20 或更新版本。
+- 一个自己可管理的域名，并已把该域名接入 Cloudflare（用于给 Worker 绑自定义域名；仅在大陆以外使用时可省略，但仍建议绑定）。
+- 一个 B 站账号的登录 Cookie（含 `SESSDATA`），收藏夹和「稍后再看」必须使用。
 
-## 功能边界（能 / 不能）
-
-| 能力 | 零绑卡定版 |
-|---|---|
-| UP 主 / 收藏夹 / 稍后再看独立 RSS | ✅ 每源独立 token RSS |
-| 每日自动同步（日本时间 09:00）+ 手动同步 | ✅ Cron 派发 Workflow |
-| Apple Podcasts 播放/快进/断点续播 | ✅ Range/206/HEAD 正确实现（fMP4 真机待验，见下） |
-| 节目元数据与 RSS 条目保留 | ✅ 永久保留，同步只增不删 |
-| KV 缓存住的音频保留 ≥30 天 | ✅ 只删超过 30 天的缓存，绝不提前删腾位 |
-| **全部音频落盘保证保留 30 天** | ❌ **降级**：未被 KV 缓存的节目音频源头在 B 站，UP 主删视频/转私密后该期不可播。Apple Podcasts 自动下载到 iPhone 的节目不受影响 |
-| 历史视频无限回填落盘 | ❌ 元数据可回填（单源单次展开 20 个新视频逐日累积），音频受 KV 1GB 限制只缓存一部分 |
-| 完全免费、零绑卡 | ✅ Workers/D1/KV/Workflows/Cron 均在免费档内 |
-
-## 30 天保留策略（降级版，须知）
-
-- 每期 `expires_at = fetched_at + 30 天`（首次成功拉取时间，非发布时间）。
-- KV 缓存副本未满 30 天绝不删除：UP 主删视频、收藏夹/稍后再看移除、
-  同步失败都不删；超过 30 天清理只删缓存分块，元数据与 RSS 条目永久保留，
-  播放自动降级代理。
-- 容量不足时暂停新增缓存（新节目走代理），绝不提前删未满 30 天缓存腾位。
-- 未缓存节目的可播性取决于 B 站源头是否还在——这是零绑卡不用 R2 的
-  明确代价，不等同落盘保证。
-
-## 每日同步
-
-Cron `0 0 * * *`（UTC 00:00 = 日本时间 09:00）派发 Workflow：
-收藏夹/稍后再看源先行 → 逐源拉列表 → 展开分 P → 去重入库 →
-逐期探针并优先缓存 KV → 过期清理（只删 >30 天）→ 刷新 RSS 缓存。
-后台可手动触发全部或单源同步。下载/探针失败重试上限 3 次；
-一源失败不影响其他源，错误记录在订阅源上。
-
-## GitHub Actions 抓取（现行同步通道）
-
-2026-12-12 生产实测：B 站对 Cloudflare Workers 出口 IP 全面 HTTP 412
-（带有效登录 Cookie 也拦），Worker 内同步不可用。现行架构改为
-GitHub Actions 定时抓取、Worker 只负责存储/RSS/播放：
-
-- `.github/workflows/sync.yml`：每日 UTC 00:00（日本 09:00）+
-  手动触发，Node 20 运行 `scripts/fetch.mjs`（零第三方依赖）。
-  仓库 Secrets 需配置 `BILI_COOKIE`（B 站登录 Cookie）与
-  `INGEST_TOKEN`（Worker 的 `ADMIN_TOKEN`），均不入代码/日志。
-- fetcher 复用 Worker 版 B 站逻辑（WBI 签名、UP ps=30、收藏夹 ps=20、
-  稍后再看、多 P 展开、playurl fnval=16 选最高 AAC、Range+Referer
-  下载、backupUrl 兜底），节流 ≥1.5s，-352/-799/412 退避有限重试；
-  单源失败不影响其他源，失败不清已有数据。
-- Worker ingest 接口（`ADMIN_TOKEN` 鉴权）：`GET /api/ingest/sources`
-  （启用源+已存清单+R2 已用）、`POST /api/ingest/episodes`
-  （元数据 add-only upsert）、`PUT /api/ingest/audio/:bvid/:cid`
-  （流式转存 R2，>8GB 容量守卫拒绝）、`POST /api/ingest/report`
-  （记同步运行、更新源状态、刷新 RSS 缓存）。
-- 音频落 R2 后 `expires_at = fetched_at + 30 天`，未满 30 天不删除；
-  容量不足暂停新增并回报，绝不提前删腾位。
-
-## 私人 RSS 与安全
-
-- 每个订阅源独立 RSS：`/rss/{sourceId}/{token}.xml`，token 为
-  HMAC-SHA256(TOKEN_SECRET, sourceId:tokenVersion) 派生；
-  后台「重新生成 Token」递增版本，旧链接立即失效。
-- 音频 `/a/{sourceId}/{token}/{audioId}.m4a`、封面同理受 token 保护；
-  RSS 带 `itunes:block` 防目录收录。
-- 管理 API 用 `ADMIN_TOKEN` Bearer 鉴权。
-- B 站 Cookie 经后台更新，AES-GCM（`ENCRYPTION_KEY`）加密存 D1，
-  永不回显、不打日志、不进 RSS/Git。
-- 音频服务正确实现 GET/HEAD/Range/206/Content-Range/Accept-Ranges。
-
-## 部署（零绑卡主线）
-
-前置：Cloudflare 账户（免费计划即可）、Node.js 22+、`npm install`。
-不需要绑卡，不需要开通 R2。
+### 1. 创建 Cloudflare 资源
 
 ```bash
-# 1. 创建 D1，把返回的 database_id 填入 wrangler.toml
+npm install
+
+# D1 数据库：把命令输出的 database_id 填入 wrangler.toml
 npx wrangler d1 create bili2pod
 npx wrangler d1 migrations apply bili2pod --remote
 
-# 2. 创建 KV 命名空间，把返回的 id 填入 wrangler.toml 的 CACHE_KV
+# KV 命名空间：把输出的 id 填入 wrangler.toml 的 CACHE_KV
 npx wrangler kv namespace create CACHE_KV
 
-# 3. 设置 Secrets（不要写进代码/Git）
-npx wrangler secret put ADMIN_TOKEN       # 后台登录令牌，自行生成长随机串
-npx wrangler secret put TOKEN_SECRET      # RSS token 派生密钥，长随机串
-npx wrangler secret put ENCRYPTION_KEY    # openssl rand -base64 32
+# R2 存储桶（名称须与 wrangler.toml 中 bucket_name 一致）
+npx wrangler r2 bucket create bili2pod-audio
+```
 
-# 4. 部署
+然后编辑 `wrangler.toml`：把 `database_id` 和 KV 的 `id` 换成自己账户下刚创建资源的值，确认 `STORAGE_MODE = "r2"`，R2 绑定 `AUDIO` 指向自己的 bucket。不要沿用仓库里可能留下的示例 ID。
+
+### 2. 设置 Worker Secrets
+
+以下三个 Secret 只通过 Wrangler 设置，不要写进代码、配置文件或 Git：
+
+```bash
+npx wrangler secret put ADMIN_TOKEN       # 后台登录令牌，自行生成足够长的随机字符串
+npx wrangler secret put TOKEN_SECRET      # RSS token 派生密钥，另一串长随机字符串
+npx wrangler secret put ENCRYPTION_KEY    # 32 字节随机数的 base64，例如 openssl rand -base64 32 的输出
+```
+
+| Secret | 用途 |
+|---|---|
+| `ADMIN_TOKEN` | 管理后台登录与管理 API 鉴权；GitHub Actions 的 `INGEST_TOKEN` 填同一个值 |
+| `TOKEN_SECRET` | 派生每个订阅源的 RSS/音频访问 token；更换后所有旧 RSS 地址失效 |
+| `ENCRYPTION_KEY` | AES-GCM 加密 D1 中保存的 B 站 Cookie；丢失或更换后已保存的 Cookie 无法解密，需重新填写 |
+
+### 3. 部署 Worker 并绑定自定义域名
+
+```bash
 npx wrangler deploy
 ```
 
-部署后打开 `https://bili2pod.<你的子域>.workers.dev/`，用 `ADMIN_TOKEN` 登录：
-先在「B 站 Cookie」区粘贴登录 bilibili.com 后的 Cookie（需含 `SESSDATA`，
-系统校验登录态后加密保存），再添加 UP 主/收藏夹/稍后再看，
-手动同步一次，复制 RSS 地址到 Apple Podcasts「通过 URL 添加节目」。
+部署后先用 `https://bili2pod.<你的子域>.workers.dev/` 验证后台能打开，再绑定自定义域名：在 Cloudflare 控制台进入该 Worker 的 Settings → Domains & Routes → Add Custom Domain，填入自己域名下的子域名（例如 `pod.example.com`），按提示完成 DNS。之后后台、RSS 和音频统一使用 `https://pod.example.com`。
 
-本地开发：复制 `.dev.vars.example` 为 `.dev.vars` 填占位值，
-`npx wrangler d1 migrations apply bili2pod --local` 后 `npm run dev`
-（D1/KV 均为本地模拟，不需要真实 id）。
+### 4. 配置 GitHub Actions 同步
 
-## 测试
+同步工作流是仓库中的 `.github/workflows/sync.yml`，每日 UTC 00:00（日本时间 09:00）运行，也支持手动触发。部署到自己的仓库后需要做两件事：
 
-```bash
-npm test           # node:test 纯模块测试（MD5/WBI/token/Range/过期/RSS/缓存优先级）
-npm run typecheck  # tsc --noEmit
-```
+1. 修改工作流中的 `WORKER_BASE`，改成自己的 Worker 地址（`https://bili2pod.<你的子域>.workers.dev` 或自定义域名 `https://pod.example.com`）。
+2. 在仓库 Settings → Secrets and variables → Actions 中添加两个 Secret：
 
-## 已知限制与未验证项
+| Actions Secret | 值 |
+|---|---|
+| `BILI_COOKIE` | 自己 B 站账号的登录 Cookie，需含 `SESSDATA` |
+| `INGEST_TOKEN` | 与 Worker 的 `ADMIN_TOKEN` 相同的值 |
 
-- **30 天落盘保证降级**：见「功能边界」。KV 只缓存得下约 23–33 小时音频，
-  收藏夹/稍后再看优先；其余节目依赖 B 站源头 + Apple Podcasts 本地下载。
-- **fMP4 兼容性待真机验证**：B 站 DASH 音频是 fragmented MP4
-  （ftyp iso5/dash + 头部 moov，AAC-LC），Apple Podcasts 能否直接播放
-  尚未真机测试；若不能播，需做容器重封装（纯 box 层操作，不转码）。
-- **收藏夹/稍后再看接口待真实 Cookie 验证**：接口路径与字段按社区文档
-  实现并做防御式解析，部署后需用真实 Cookie 验证并按实际返回修正。
-- **Workers 出口 IP 风控未验证**：B 站接口已在沙箱真实验证（WBI 签名、
-  ps=30 分页、Range+Referer 下载、567/412 处置），但 Workers 出口 IP
-  的风控强度可能不同，部署后需实测；代码已内置节流与退避。
-- 历史回填：单源单次最多展开 20 个新视频、处理 100 期，多日同步累积补全。
-- 多 P 视频每 P 一期节目；同一视频多源共享一份音频记录与缓存。
+Cookie 和 token 只放在 Secrets 中，不要提交到仓库，也不要出现在日志里。Fork 的仓库默认可能禁用 Actions，需在 Actions 标签页手动启用工作流。
+
+### 5. 首次验证
+
+在 GitHub 仓库的 Actions 页面手动运行一次 `bili2pod-sync` 工作流，确认运行成功、后台能看到节目和同步记录，再把 RSS 添加到播客客户端。
+
+本地开发：把 `.dev.vars.example` 复制为 `.dev.vars` 并填入占位值，执行 `npx wrangler d1 migrations apply bili2pod --local` 后运行 `npm run dev`。`.dev.vars` 已被 `.gitignore` 忽略，不要提交真实值。
+
+## 使用方法
+
+1. 打开后台 `https://pod.example.com/`，用 `ADMIN_TOKEN` 登录。
+2. 添加订阅源：
+   - **UP 主**：输入 UID 或 UP 主主页 URL。
+   - **收藏夹**：输入收藏夹 ID（数字）；如需在后台拉取自己的收藏夹列表选择，先在后台「B 站 Cookie」区保存登录 Cookie。注意后台保存的 Cookie 与 Actions 的 `BILI_COOKIE` 是两处独立配置，实际抓取用的是 Actions Secret，Cookie 更新或轮换时两处都要改。
+   - **稍后再看**：无需输入，直接添加。
+3. 触发一次同步：在 GitHub Actions 页面手动运行 `bili2pod-sync` 工作流（每日 JST 09:00 也会自动运行）。后台的同步按钮走 Worker 出口，可能被 B 站 412 拦截，日常同步以 Actions 为准。
+4. 同步完成后，在后台订阅源卡片上点「复制 RSS」。
+5. 在 iPhone 的 Apple Podcasts 中打开「资料库」，选择通过 URL 添加节目，粘贴 RSS 地址即可订阅。其他支持 RSS 的播客客户端同理。
+
+使用须知：
+
+- 每条 RSS 只包含最新 10 集；更早的集数不会出现在订阅源里，已下载到客户端的节目不受影响。
+- 音频在 R2 中保留 30 天（自首次成功拉取起算）。超过 30 天的音频副本会被清理，届时该集无法再从服务器播放或重新下载。
+- 历史内容是逐步补齐的：单次同步对每个源展开和下载的新节目数量有上限，积压较多时需要多轮同步才能补完，期间最新节目优先。
+- RSS 地址包含访问 token，等同于密码：不要公开分享。怀疑泄露时在后台对该源点「重新生成 Token」，然后用新地址重新订阅。
+- Cookie 失效（改密码、退出登录、风控等）会导致同步失败，更新 Actions Secret `BILI_COOKIE`（以及后台保存的 Cookie，如有）后重新运行工作流即可。
+
+## 费用与免费额度
+
+个人使用通常可以落在各服务的免费额度内，但有一个前提：**开通 Cloudflare R2 需要绑定支付方式**，即使实际用量在免费额度内、账单为 0，也必须先完成绑卡订阅。没有绑卡就无法创建 R2 bucket，本项目的音频落盘也就无从谈起。
+
+以下为撰写时各服务的免费额度，平台规则可能调整，请以 Cloudflare 与 GitHub 官方定价页为准：
+
+| 服务 | 免费额度（约） | 超出后 |
+|---|---|---|
+| Cloudflare Workers | 100,000 次请求/天 | 免费计划下超限请求会被拒绝，次日恢复 |
+| Cloudflare D1 | 5 GB 存储、500 万行读/天、10 万行写/天 | 免费计划下超限查询会被拒绝 |
+| Cloudflare KV | 1 GB 存储、10 万次读/天、1,000 次写/天 | 免费计划下超限操作会失败 |
+| Cloudflare R2 | 10 GB-月存储、100 万次 Class A 操作/月、1,000 万次 Class B 操作/月，出站流量免费 | 按量计费（存储约 0.015 美元/GB-月，操作按百万次计），从绑定的支付方式扣款 |
+| GitHub Actions | 公开仓库免费；私有仓库每月有免费分钟数（视账户计划而定） | 超出后按分钟计费或暂停运行 |
+
+为避免 R2 超额产生费用，程序内置了容量保护：R2 已用接近 8 GB 时暂停新增音频落盘并在同步结果中回报，不会为了腾位删除未满 30 天的音频。注意这只是程序层面的保护，不是 Cloudflare 侧的消费上限；请自行在 Cloudflare 控制台关注用量和账单，必要时设置用量告警。若订阅源很多、单集很长，30 天保留的音频总量可能先撞到容量保护，表现为新节目暂时无法落盘，需要减少订阅源或等待旧音频过期清理。
+
+## 隐私与安全
+
+- 本项目是单用户自托管工具：后台只有一个 `ADMIN_TOKEN`，没有多用户和权限分级，不要把后台地址和 token 交给他人。
+- B 站 Cookie 是账号登录凭证。Actions 侧只存放在 GitHub Secrets；后台保存的 Cookie 经 AES-GCM 加密后存入 D1，不回显、不写入 RSS 和日志。仍然不要把 Cookie 提交到 Git、发到聊天或贴到任何公开位置；怀疑泄露时立即退出 B 站登录以使旧 Cookie 失效，并更新两处配置。
+- RSS、音频、封面地址中的 token 由 `TOKEN_SECRET` 派生。拿到 RSS 地址的人就能收听该源的全部节目，请按密码对待；泄露后在后台重新生成 token。
+- `ADMIN_TOKEN`、`TOKEN_SECRET`、`ENCRYPTION_KEY` 只存放在 Cloudflare Secrets 中；`BILI_COOKIE`、`INGEST_TOKEN` 只存放在 GitHub Actions Secrets 中。任何一处泄露都应立即轮换，并同步更新关联配置（例如改 `ADMIN_TOKEN` 后要改 Actions 的 `INGEST_TOKEN`）。
+- 音频和元数据保存在自己的 Cloudflare 账户中，RSS 带防目录收录标记，不会被播客目录主动收录；但知道地址的人仍可直接访问，这不是访问控制之外的额外保护。
+- 请勿把真实域名、token、RSS 地址、Cookie、邮箱或账户 ID 写进公开仓库的 README、Issue 或截图中。
 
 ## 故障排查
 
-- 同步失败：后台订阅源卡片显示 `last_error`；-352/-799/412 为风控，
-  等待下轮或手动重试；Cookie 失效在后台重新粘贴。
-- 节目音频 failed：节目表显示错误原因；attempts 达 3 后不再自动重试，
-  可在 D1 中把该行 attempts 清零后手动同步。
-- RSS 不更新：确认订阅源启用、最近同步成功；token 轮换后需重新订阅。
-- 播放 502：代理取直链失败（源头删除/Cookie 失效/风控）；
-  已 KV 缓存的节目不受影响。
-- KV 缓存满：后台首页看「KV 缓存音频」用量；满后新节目自动走代理，
-  超过 30 天的缓存会在每日同步时自动清理。
+- **同步失败 / 工作流报错**：先看 GitHub Actions 运行日志和后台订阅源上的错误信息。B 站风控类错误（如 -352、-799、412）通常等待下一轮或稍后手动重试即可；Cookie 失效则更新 `BILI_COOKIE` 后重跑。一源失败不影响其他源，失败不会清空已有数据。
+- **大陆打不开后台或 RSS**：确认已给 Worker 绑定自定义域名，并用自定义域名访问，而不是 `workers.dev` 地址。
+- **Apple Podcasts 添加失败或不更新**：确认 RSS 地址完整、token 未被重新生成、最近一次同步成功；RSS 只保留最新 10 集，旧集消失属于正常行为。
+- **某集无法播放**：可能是音频已超过 30 天被清理，或当时同步未成功落盘；查看后台节目状态，必要时等下一轮同步补齐。
+- **新节目迟迟不落盘**：检查 R2 用量是否已接近 8 GB 容量保护，或单次同步的展开/下载上限还没补完积压。
+
+## 开发与测试
+
+```bash
+npm test           # node:test 单元测试
+npm run typecheck  # tsc --noEmit
+```
+
+## 免责声明
+
+- 本项目为个人学习与自用工具，与哔哩哔哩、Apple、Cloudflare、GitHub 无任何隶属、授权或合作关系；文中出现的名称与商标归各自权利方所有。
+- 通过本工具获取的音频及节目内容，其版权归原作者及相关权利方所有。本项目仅提供技术手段，不授予任何内容权利；请勿将抓取到的内容再分发、公开传播或用于商业用途。
+- 本工具使用的是非官方接口，接口字段、风控策略和可用性随时可能变化，功能可能部分或全部失效，作者不保证持续可用。
+- 使用自己的账号 Cookie 自动化访问可能违反平台服务条款，并可能导致账号被限制、封禁或其他后果；是否使用、如何使用以及由此产生的一切风险与责任，均由使用者自行承担。
+- 本软件按「现状」提供，不附带任何明示或默示担保；因使用本软件产生的任何损失，作者不承担责任（详见 LICENSE 中 GPL-3.0 第 15、16 条）。
+
+## 许可证
+
+本项目采用 [GNU General Public License v3.0](LICENSE)（SPDX：`GPL-3.0-only`）发布。GPL-3.0 是 copyleft 许可证，简要来说：
+
+- 你可以自由使用、复制、修改和分发本软件，也可以用于商业用途并收费。
+- 如果你分发本软件或其衍生作品（包括修改版），必须以 GPL-3.0 同一许可证开源，并向接收者提供对应源代码，保留版权与许可证声明。
+- 你不能把本软件或其衍生作品改成闭源或附加与 GPL-3.0 冲突的限制。
+
+以上只是便于理解的摘要，不构成法律意见；具体权利义务以 [LICENSE](LICENSE) 全文为准。
