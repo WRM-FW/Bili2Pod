@@ -143,18 +143,19 @@ test("RSS 生成：guid 稳定、enclosure 真实大小、itunes:block", () => {
   assert.match(xml, /测试&lt;UP&gt;/);
   assert.match(xml, /标题 &amp; 符号/);
   assert.match(xml, /<pubDate>Tue, 14 Nov 2023 22:13:20 GMT<\/pubDate>/);
-  assert.match(xml, /<itunes:image href="https:\/\/bili2pod\.example\.workers\.dev\/podcast-cover\.png"\/>/);
+  assert.match(xml, /<itunes:image href="https:\/\/i0\.hdslb\.com\/x\.jpg"\/>/);
+  assert.match(xml, /<itunes:image href="https:\/\/i0\.hdslb\.com\/y\.jpg"\/>/);
   assert.match(xml, /<itunes:category text="Leisure"\/>/);
   assert.match(xml, /<itunes:summary>/);
   assert.match(xml, /<itunes:owner>/);
   assert.match(xml, /<language>zh-CN<\/language>/);
-  assert.match(xml, /<itunes:email>opveesv@gmail\.com<\/itunes:email>/);
+  assert.match(xml, /<itunes:email>owner@example\.com<\/itunes:email>/);
   assert.match(xml, /<itunes:type>episodic<\/itunes:type>/);
   assert.match(xml, /<atom:link href="https:\/\/bili2pod\.example\.workers\.dev\/rss\/src1\/tok123\.xml" rel="self"/);
   assert.match(xml, /<itunes:episodeType>full<\/itunes:episodeType>/);
   assert.match(xml, /<description>简介\n\n原视频：https:\/\/www\.bilibili\.com\/video\/BV18eyUzJEHm<\/description>/);
   assert.match(xml, /<itunes:summary>简介\n\n原视频：https:\/\/www\.bilibili\.com\/video\/BV18eyUzJEHm<\/itunes:summary>/);
-  assert.match(xml, /bili2pod-rss-v4/);
+  assert.match(xml, /bili2pod-rss-v5/);
   assert.doesNotMatch(xml, /\/cover\//);
 });
 

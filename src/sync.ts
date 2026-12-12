@@ -12,7 +12,7 @@ import { WorkflowEntrypoint } from "cloudflare:workers";
 import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
 import { BiliClient } from "./bili.ts";
 import { deleteKvChunks, prepareAudio } from "./download.ts";
-import { regenerateRss } from "./rss.ts";
+import { publicOrigin, regenerateRss } from "./rss.ts";
 import { getSetting, loadBiliCookie } from "./store.ts";
 import type {
   BiliVideoItem,
@@ -312,7 +312,7 @@ export class SyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {
     );
 
     await step.do("refresh-rss-and-report", async () => {
-      const origin = await getSetting(env, "public_origin");
+      const origin = publicOrigin(env, (await getSetting(env, "public_origin")) ?? "");
       if (origin) {
         for (const source of sources) {
           const fresh = await env.DB.prepare(

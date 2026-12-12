@@ -80,7 +80,7 @@ export function audioR2Key(bvid: string, cid: number): string {
   return `audio/${bvid}-${cid}.m4a`;
 }
 
-/** report 回写的源标题：仅当现标题是占位符时才用 fetcher 拉到的真名覆盖。 */
+/** 占位标题判定（保留供测试/兼容；report 现已用 fetcher 真实值直接覆盖）。 */
 export function isPlaceholderTitle(title: string): boolean {
   return /^UP \d+$/.test(title) || /^收藏夹 \d+$/.test(title) || title === "";
 }
@@ -457,10 +457,13 @@ async function ingestReport(
       .first<SourceRow>();
     if (!source) continue;
     const title =
-      s.title && isPlaceholderTitle(source.title)
-        ? String(s.title).slice(0, 200)
+      typeof s.title === "string" && s.title.trim()
+        ? s.title.trim().slice(0, 200)
         : source.title;
-    const cover = s.cover && !source.cover ? String(s.cover).slice(0, 1000) : source.cover;
+    const cover =
+      typeof s.cover === "string" && s.cover.trim()
+        ? s.cover.trim().slice(0, 1000)
+        : source.cover;
     await env.DB.prepare(
       "UPDATE sources SET last_sync_at = ?, last_error = ?, title = ?, cover = ? WHERE id = ?",
     )

@@ -8,6 +8,9 @@ workers_dev = true
 #          免费额度内 $0，超额自动计费，代码内有 8GB 容量守卫）
 #          proxy/kv 为旧模式代码保留兼容，不再推荐
 STORAGE_MODE = "r2"
+# RSS 内链固定公开域名（部署时改成自己的域名，避免 workers.dev 漂移；
+# 大陆访问必须绑自定义域名，workers.dev 被墙）
+PUBLIC_ORIGIN = "https://podcast.example.com"
 
 # 管理后台静态资源（public/），API/RSS/音频路由由 Worker 处理
 [assets]
@@ -15,7 +18,7 @@ directory = "./public"
 binding = "ASSETS"
 run_worker_first = ["/api/*", "/rss/*", "/a/*", "/cover/*"]
 
-# Worker Cron 保留作兜底派发；正式每日同步由 GitHub Actions 执行（Workers 出口被 B 站 412）。
+# Worker Cron 只做 30 天过期清理；每日同步由 GitHub Actions 执行（Workers 出口被 B 站 412）。
 [triggers]
 crons = ["0 0 * * *"]
 

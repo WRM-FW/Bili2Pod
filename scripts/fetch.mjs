@@ -8,6 +8,7 @@
 //   INGEST_TOKEN  Worker ADMIN_TOKEN（Actions Secret，绝不打印）
 //   WORKER_BASE   Worker 地址（必填，如 https://bili2pod.<你的子域>.workers.dev）
 //   MAX_DOWNLOADS_PER_RUN / MAX_EXPAND_PER_SOURCE  可选上限（默认 50/50）
+//   SOURCE_ID     可选，只同步指定订阅源 id
 //
 // 行为：拉启用源与已存清单 -> 逐源拉列表（UP ps=30 / 收藏夹 ps=20 /
 // 稍后再看）-> 新视频展开多 P -> 逐集先 POST 元数据再 PUT 音频落 R2 ->
@@ -300,6 +301,14 @@ class BiliClient {
     return stream;
   }
 
+  async favoriteInfo(mediaId) {
+    const data = await this.request(
+      "/x/v3/fav/folder/info", { media_id: mediaId },
+      "https://www.bilibili.com/", false,
+    );
+    return { title: data.title ?? "", cover: data.cover ?? "" };
+  }
+
   async favoriteVideos(mediaId, maxPages = 10) {
     const items = [];
     for (let pn = 1; pn <= maxPages; pn++) {
@@ -452,14 +461,19 @@ async function syncSource(bili, ingest, source, budget) {
   let items;
   if (source.type === "up") {
     items = await bili.upVideos(source.externalId);
-    // 补源标题/封面（占位标题时 Worker report 才会覆盖）
+    // 补源标题/封面：UP 昵称 + 头像，report 回写覆盖占位值
     try {
       const info = await bili.upInfo(source.externalId);
-      result.title = info.name;
-      result.cover = info.face;
+      if (info.name) result.title = info.name;
+      if (info.face) result.cover = info.face;
     } catch { /* 昵称拉取失败不影响同步 */ }
   } else if (source.type === "fav") {
     items = await bili.favoriteVideos(source.externalId);
+    try {
+      const info = await bili.favoriteInfo(source.externalId);
+      if (info.title) result.title = info.title;
+      if (info.cover) result.cover = info.cover;
+    } catch { /* 收藏夹信息拉取失败不影响同步 */ }
   } else {
     items = await bili.watchLater();
   }
@@ -579,7 +593,11 @@ async function main() {
   const ingest = new IngestClient(base, token);
   const bili = new BiliClient(cookie);
 
-  const { sources, r2UsedBytes, r2CapacityLimitBytes } = await ingest.sources();
+  const all = await ingest.sources();
+  const { r2UsedBytes, r2CapacityLimitBytes } = all;
+  const onlyId = (process.env.SOURCE_ID || "").trim();
+  const sources = onlyId ? all.sources.filter((s) => s.id === onlyId) : all.sources;
+  if (onlyId && !sources.length) throw new Error("SOURCE_ID 指定的订阅源不存在或未启用");
   log(
     `启用源 ${sources.length} 个；R2 已用 ${(r2UsedBytes / 1073741824).toFixed(2)}GiB / ` +
       `上限 ${(r2CapacityLimitBytes / 1073741824).toFixed(0)}GiB`,

@@ -147,7 +147,7 @@
   <div id="main" hidden>
     <div class="specs" id="specs"></div>
     <div class="row" style="margin-top:12px">
-      <button class="primary" onclick="syncAll()">立即同步全部订阅源</button>
+      <button class="primary" onclick="syncAll()">如何立即同步</button>
       <button onclick="refresh()">刷新数据</button>
       <span id="syncMsg" class="muted"></span>
     </div>
@@ -295,7 +295,7 @@ async function refresh() {
 
   $("sources").innerHTML = sources.sources.map((s) => `
     <div class="src-row">
-      <img class="src-cover" src="${esc(s.cover || "/podcast-cover.png")}" alt=""
+      <img class="src-cover" src="${esc((s.cover || "/podcast-cover.png").replace(/^http:/, "https:"))}" alt=""
            onerror="this.src='/podcast-cover.png'">
       <div><div class="src-title">${esc(s.title)}</div>
         <div class="src-meta">${esc(s.external_id)} · 上次同步 ${fmtTime(s.last_sync_at)}
@@ -303,7 +303,7 @@ async function refresh() {
       <span><span class="pill">${esc(typeName[s.type] || s.type)}</span></span>
       <span><span class="pill ${s.enabled ? "on" : "off"}">${s.enabled ? "● 启用" : "● 已暂停"}</span></span>
       <div class="src-actions">
-        <button class="small" onclick="syncOne('${s.id}')">同步</button>
+        <button class="small" onclick="syncOne()">同步说明</button>
         <button class="small" onclick="toggleSource('${s.id}', ${s.enabled ? 0 : 1})">${s.enabled ? "暂停" : "恢复"}</button>
         <button class="small" onclick="rotateToken('${s.id}')">换 Token</button>
         <button class="small danger" onclick="deleteSource('${s.id}')">删除</button>
@@ -317,7 +317,7 @@ async function refresh() {
     <td>${esc(e.bvid)}</td><td>${fmtTime(e.pubdate)}</td>
     <td>${esc(e.audio_status || "-")}${e.cached ? "（已落盘）" : ""}</td>
     <td>${fmtBytes(e.size)}</td><td>${fmtTime(e.expires_at)}</td></tr>`).join("")
-    || '<tr><td colspan="6" class="muted">暂无节目，添加订阅源后手动同步</td></tr>';
+    || '<tr><td colspan="6" class="muted">暂无节目，等待同步后刷新</td></tr>';
 
   checkCookie();
 }
@@ -360,21 +360,17 @@ async function addSource() {
   try {
     await api("/api/sources", { method: "POST",
       body: JSON.stringify({ type, input, title }) });
-    $("addMsg").textContent = "添加成功，可手动同步拉取节目";
+    $("addMsg").textContent = "添加成功，等待每日同步（09:00 JST）或到 GitHub Actions 手动运行 bili2pod-sync 拉取节目";
     refresh();
   } catch (e) { $("addMsg").textContent = e.message; }
 }
 
-async function syncAll() {
-  try { await api("/api/sync", { method: "POST" });
-    $("syncMsg").textContent = "同步已派发，稍后刷新查看";
-  } catch (e) { $("syncMsg").textContent = e.message; }
+function syncHint() {
+  // Worker 直连 B 站必被 412，抓取只在 GitHub Actions 执行
+  $("syncMsg").textContent = "同步由 GitHub Actions 执行：到仓库 Actions 页手动运行 bili2pod-sync，或等待每日 09:00 JST 自动同步，完成后点「刷新数据」";
 }
-async function syncOne(id) {
-  try { await api(`/api/sources/${id}/sync`, { method: "POST" });
-    $("syncMsg").textContent = "同步已派发，稍后刷新查看";
-  } catch (e) { alert(e.message); }
-}
+function syncAll() { syncHint(); }
+function syncOne() { syncHint(); }
 async function toggleSource(id, enabled) {
   await api(`/api/sources/${id}`, { method: "PATCH",
     body: JSON.stringify({ enabled: !!enabled }) }); refresh();

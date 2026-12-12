@@ -10,6 +10,10 @@ export interface Env {
   SYNC_WORKFLOW: Workflow<SyncParams>;
   /** proxy（默认，零绑卡代理+KV缓存）| kv（同 proxy）| r2（可选，需绑卡） */
   STORAGE_MODE?: string;
+  /** RSS 内链固定公开域名，避免 workers.dev 漂移 */
+  PUBLIC_ORIGIN?: string;
+  /** RSS itunes:owner email（部署时注入，不写进仓库） */
+  OWNER_EMAIL?: string;
   ADMIN_TOKEN: string;
   TOKEN_SECRET: string;
   ENCRYPTION_KEY: string;

@@ -39,14 +39,24 @@ export async function rssEpisodes(
   return results;
 }
 
+export function httpsUrl(url: string): string {
+  return url.startsWith("http://") ? "https://" + url.slice(7) : url;
+}
+
+/** RSS 内链固定域名：优先 PUBLIC_ORIGIN，避免经 workers.dev 请求时漂移。 */
+export function publicOrigin(env: Env, fallback: string): string {
+  return (env.PUBLIC_ORIGIN || fallback).replace(/\/$/, "");
+}
+
 export function buildRssXml(
   source: SourceRow,
   episodes: RssEpisode[],
   origin: string,
   token: string,
+  ownerEmail = "owner@example.com",
 ): string {
-  // Apple Podcasts 必需频道方形封面；节目封面代理曾 404，统一用频道封面。
-  const cover = `${origin}/podcast-cover.png`;
+  // 频道封面优先源封面（UP 头像为方形，符合 Apple 要求），无封面才用默认图。
+  const cover = source.cover ? httpsUrl(source.cover) : `${origin}/podcast-cover.png`;
   const rssUrl = `${origin}/rss/${source.id}/${token}.xml`;
   const title = source.title || "Bili2Pod";
   const summary = `${title} - Bili2Pod 私人播客`;
@@ -65,13 +75,13 @@ export function buildRssXml(
       <itunes:duration>${formatDuration(ep.duration)}</itunes:duration>
       <itunes:episodeType>full</itunes:episodeType>
       <itunes:explicit>false</itunes:explicit>
-      <itunes:image href="${escapeXml(cover)}"/>
+      <itunes:image href="${escapeXml(ep.cover ? httpsUrl(ep.cover) : cover)}"/>
     </item>`;
     })
     .join("\n");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<!-- bili2pod-rss-v4 -->
+<!-- bili2pod-rss-v5 -->
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>${escapeXml(title)}</title>
@@ -89,7 +99,7 @@ export function buildRssXml(
     <itunes:summary>${escapeXml(summary)}</itunes:summary>
     <itunes:owner>
       <itunes:name>Bili2Pod</itunes:name>
-      <itunes:email>opveesv@gmail.com</itunes:email>
+      <itunes:email>${escapeXml(ownerEmail)}</itunes:email>
     </itunes:owner>
     <itunes:image href="${escapeXml(cover)}"/>
     <itunes:category text="Leisure"/>
@@ -108,9 +118,10 @@ export async function regenerateRss(
   source: SourceRow,
   origin: string,
 ): Promise<string> {
+  origin = publicOrigin(env, origin);
   const token = await deriveToken(env.TOKEN_SECRET, source.id, source.token_version);
   const episodes = await rssEpisodes(env, source.id);
-  const xml = buildRssXml(source, episodes, origin, token);
+  const xml = buildRssXml(source, episodes, origin, token, env.OWNER_EMAIL);
   await env.DB.prepare(
     `INSERT INTO rss_cache (source_id, origin, token_version, xml, updated_at)
      VALUES (?, ?, ?, ?, ?)
@@ -134,6 +145,7 @@ export async function getRss(
   source: SourceRow,
   origin: string,
 ): Promise<string> {
+  origin = publicOrigin(env, origin);
   const cached = await env.DB.prepare(
     "SELECT origin, token_version, xml FROM rss_cache WHERE source_id = ?",
   )
@@ -143,7 +155,7 @@ export async function getRss(
     cached &&
     cached.origin === origin &&
     cached.token_version === source.token_version &&
-    cached.xml.includes("bili2pod-rss-v4")
+    cached.xml.includes("bili2pod-rss-v5")
   ) {
     return cached.xml;
   }

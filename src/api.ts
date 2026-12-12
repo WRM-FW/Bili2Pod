@@ -3,15 +3,12 @@
 
 import { BiliClient } from "./bili.ts";
 import { handleIngest } from "./ingest.ts";
-import { regenerateRss } from "./rss.ts";
+import { publicOrigin, regenerateRss } from "./rss.ts";
 import {
-  getSetting,
   hasBiliCookie,
   loadBiliCookie,
   saveBiliCookie,
-  setSetting,
 } from "./store.ts";
-import { dispatchSync } from "./sync.ts";
 import type { Env, SourceRow, SourceType } from "./types.ts";
 import { storageMode } from "./types.ts";
 import { deriveToken, nowSeconds, parseUpInput, randomId, timingSafeEqual } from "./util.ts";
@@ -43,12 +40,7 @@ export async function handleApi(
   url: URL,
 ): Promise<Response> {
   if (!isAdmin(req, env)) return json({ error: "未授权" }, 401);
-  const origin = url.origin;
-  // 记录公开 origin，供同步后预生成 RSS 缓存（仅变化时写，避免 ingest
-  // 逐集上传时每请求一次 D1 写）
-  if ((await getSetting(env, "public_origin")) !== origin) {
-    await setSetting(env, "public_origin", origin);
-  }
+  const origin = publicOrigin(env, url.origin);
 
   // GitHub Actions fetcher 回写接口（同 ADMIN_TOKEN 鉴权）
   const ingest = await handleIngest(req, env, url);
@@ -209,17 +201,12 @@ export async function handleApi(
         return json({ source: await sourceView(env, fresh!, origin) });
       }
       if (sub === "/sync" && method === "POST") {
-        const instanceId = await dispatchSync(env, {
-          trigger: "manual",
-          sourceId: id,
-        });
-        return json({ ok: true, workflowInstanceId: instanceId });
+        return json({ ok: false, error: "Worker 直连 B 站会被 412 拦截，请到 GitHub Actions 手动运行 bili2pod-sync，或等待每日 09:00 JST 自动同步" }, 409);
       }
     }
 
     if (path === "/api/sync" && method === "POST") {
-      const instanceId = await dispatchSync(env, { trigger: "manual" });
-      return json({ ok: true, workflowInstanceId: instanceId });
+      return json({ ok: false, error: "Worker 直连 B 站会被 412 拦截，请到 GitHub Actions 手动运行 bili2pod-sync，或等待每日 09:00 JST 自动同步" }, 409);
     }
 
     if (path === "/api/episodes" && method === "GET") {
