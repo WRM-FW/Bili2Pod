@@ -93,7 +93,7 @@ export function buildRssXml(
     .join("\n");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<!-- bili2pod-rss-v7 -->
+<!-- bili2pod-rss-v8 -->
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>${escapeXml(title)}</title>
@@ -167,7 +167,7 @@ export async function getRss(
     cached &&
     cached.origin === origin &&
     cached.token_version === source.token_version &&
-    cached.xml.includes("bili2pod-rss-v7")
+    cached.xml.includes("bili2pod-rss-v8")
   ) {
     return cached.xml;
   }

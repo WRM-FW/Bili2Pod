@@ -99,7 +99,7 @@ npx wrangler secret put ENCRYPTION_KEY    # 32 字节随机数的 base64，例�
 npx wrangler deploy
 ```
 
-部署后先用 `https://bili2pod.<你的子域>.workers.dev/` 验证后台能打开，再绑定自定义域名：在 Cloudflare 控制台进入该 Worker 的 Settings → Domains & Routes → Add Custom Domain，填入自己域名下的子域名（例如 `pod.example.com`），按提示完成 DNS。之后后台、RSS 和音频统一使用 `https://pod.example.com`。
+部署后先用 `https://bili2pod.<你的子域>.workers.dev/` 验证后台能打开，再绑定自定义域名：在 Cloudflare 控制台进入该 Worker 的 Settings → Domains & Routes → Add Custom Domain，填入自己的域名或子域名（例如 `podcast.example.com`），按提示完成 DNS。同时把 `wrangler.toml` 中的 `PUBLIC_ORIGIN` 改成该域名（例如 `https://podcast.example.com`）并重新部署，RSS 内链（音频、封面、self link）才会固定走新域名。之后后台、RSS 和音频统一使用该自定义域名；旧域名可保留一段时间过渡，但新订阅应使用新域名生成的 RSS。
 
 ### 4. 配置 GitHub Actions 同步
 
