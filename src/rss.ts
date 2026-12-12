@@ -54,10 +54,11 @@ export function buildRssXml(
     .map((ep) => {
       const audioUrl = `${origin}/a/${source.id}/${token}/${ep.audio_id}.m4a`;
       const pub = new Date(ep.pubdate * 1000).toUTCString();
+      const desc = `${ep.description || ep.title}\n\n原视频：https://www.bilibili.com/video/${ep.bvid}`;
       return `    <item>
       <title>${escapeXml(ep.title)}</title>
-      <description>${escapeXml(ep.description || ep.title)}</description>
-      <itunes:summary>${escapeXml(ep.description || ep.title)}</itunes:summary>
+      <description>${escapeXml(desc)}</description>
+      <itunes:summary>${escapeXml(desc)}</itunes:summary>
       <guid isPermaLink="false">${escapeXml(ep.bvid)}:${ep.cid}</guid>
       <pubDate>${pub}</pubDate>
       <enclosure url="${escapeXml(audioUrl)}" length="${ep.size}" type="audio/x-m4a"/>
@@ -70,7 +71,7 @@ export function buildRssXml(
     .join("\n");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<!-- bili2pod-rss-v3 -->
+<!-- bili2pod-rss-v4 -->
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>${escapeXml(title)}</title>
@@ -142,7 +143,7 @@ export async function getRss(
     cached &&
     cached.origin === origin &&
     cached.token_version === source.token_version &&
-    cached.xml.includes("bili2pod-rss-v3")
+    cached.xml.includes("bili2pod-rss-v4")
   ) {
     return cached.xml;
   }
