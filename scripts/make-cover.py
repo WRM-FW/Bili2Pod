@@ -1,8 +1,8 @@
 """生成 Bili2Pod 默认封面与站点图标（E 版：深色底、粉蓝渐变毛玻璃圆环+播放三角）。
 
 注：仓库不含 PNG 二进制（推送通道仅支持 UTF-8 文本），部署前运行本脚本
-生成 public/podcast-cover.png（1400x1400）、favicon.png（512）、
-apple-touch-icon.png（180）。线上正式图为设计稿原图，本脚本为近似复现。
+生成 public/podcast-cover.jpg（1400x1400）、favicon.jpg（256）、
+apple-touch-icon.jpg（180）。线上正式图为设计稿原图，本脚本为近似复现。
 """
 import os
 
@@ -52,7 +52,7 @@ def make(size=S):
 
 os.makedirs("public", exist_ok=True)
 cover = make()
-cover.save("public/podcast-cover.png")
-cover.resize((512, 512), Image.LANCZOS).save("public/favicon.png")
-cover.resize((180, 180), Image.LANCZOS).save("public/apple-touch-icon.png")
-print("generated public/podcast-cover.png, favicon.png, apple-touch-icon.png")
+cover.save("public/podcast-cover.jpg", quality=85, optimize=True, progressive=True)
+cover.resize((256, 256), Image.LANCZOS).save("public/favicon.jpg", quality=85, optimize=True)
+cover.resize((180, 180), Image.LANCZOS).save("public/apple-touch-icon.jpg", quality=85, optimize=True)
+print("generated public/podcast-cover.jpg, favicon.jpg, apple-touch-icon.jpg")

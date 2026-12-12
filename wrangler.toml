@@ -16,7 +16,7 @@ PUBLIC_ORIGIN = "https://podcast.example.com"
 [assets]
 directory = "./public"
 binding = "ASSETS"
-run_worker_first = ["/api/*", "/rss/*", "/a/*", "/cover/*"]
+run_worker_first = ["/api/*", "/rss/*", "/a/*", "/cover/*", "/img"]
 
 # Worker Cron 只做 30 天过期清理；每日同步由 GitHub Actions 执行（Workers 出口被 B 站 412）。
 [triggers]

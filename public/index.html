@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bili2Pod — B 站私人播客</title>
-<link rel="icon" type="image/png" href="/favicon.png">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/jpeg" href="/favicon.jpg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.jpg">
 <style>
   :root{
     --bg:#f6f7f9; --surface:#fff; --surface2:#eef1f5; --text:#16181d; --muted:#68707d;
@@ -121,7 +121,7 @@
 <body>
 <header class="top">
   <div class="top-in">
-    <img class="logo" src="/favicon.png" alt="Bili2Pod">
+    <img class="logo" src="/favicon.jpg" alt="Bili2Pod">
     <div class="brand">Bili2Pod<small>B 站私人播客 · 管理后台</small></div>
     <span class="badge" id="statusBadge">未登录</span>
     <div class="spacer"></div>
@@ -148,7 +148,7 @@
   <div id="main" hidden>
     <div class="specs" id="specs"></div>
     <div class="row" style="margin-top:12px">
-      <button class="primary" onclick="syncAll()">如何立即同步</button>
+      <button class="primary" onclick="syncAll()">立即同步全部</button>
       <button onclick="refresh()">刷新数据</button>
       <span id="syncMsg" class="muted"></span>
     </div>
@@ -211,6 +211,19 @@
           <span class="muted">AES-GCM 加密存储。</span>
         </div>
         <p id="cookieMsg" class="muted"></p>
+      </div>
+    </section>
+
+    <section>
+      <h2>GitHub Token（自动同步）</h2>
+      <p class="sub">填一次即可：添加订阅源或点「同步」时，Worker 用它触发 GitHub Actions 抓取。Token 加密存 D1，不回显。创建：GitHub Settings → Developer settings → Fine-grained tokens，仓库选 Bili2Pod，权限 Actions: Read and write。</p>
+      <div class="card">
+        <p id="ghStatus" class="muted" style="margin-top:0">检查中…</p>
+        <div class="row">
+          <input id="ghInput" type="password" placeholder="github_pat_… 或 ghp_…" style="flex:1;min-width:200px">
+          <button class="primary" onclick="saveGhToken()">加密保存</button>
+        </div>
+        <p id="ghMsg" class="muted"></p>
       </div>
     </section>
 
@@ -278,6 +291,16 @@ async function login() {
   } catch (e) { $("loginErr").textContent = "登录失败：" + e.message; }
 }
 
+function imgOf(u) {
+  if (!u) return "/podcast-cover.jpg?v=3";
+  const https = u.replace(/^http:/, "https:");
+  try {
+    const h = new URL(https).hostname;
+    if (h === "hdslb.com" || h.endsWith(".hdslb.com")) return "/img?u=" + encodeURIComponent(https);
+  } catch {}
+  return https;
+}
+
 async function refresh() {
   const [stats, sources, episodes] = await Promise.all([
     api("/api/stats"), api("/api/sources"), api("/api/episodes?limit=50"),
@@ -296,15 +319,15 @@ async function refresh() {
 
   $("sources").innerHTML = sources.sources.map((s) => `
     <div class="src-row">
-      <img class="src-cover" src="${esc((s.cover || "/podcast-cover.png?v=2").replace(/^http:/, "https:"))}" alt=""
-           onerror="this.src='/podcast-cover.png?v=2'">
+      <img class="src-cover" src="${esc(imgOf(s.cover))}" alt=""
+           onerror="this.src='/podcast-cover.jpg?v=3'">
       <div><div class="src-title">${esc(s.title)}</div>
         <div class="src-meta">${esc(s.external_id)} · 上次同步 ${fmtTime(s.last_sync_at)}
         ${s.last_error ? `· <span class="err">${esc(s.last_error)}</span>` : ""}</div></div>
       <span><span class="pill">${esc(typeName[s.type] || s.type)}</span></span>
       <span><span class="pill ${s.enabled ? "on" : "off"}">${s.enabled ? "● 启用" : "● 已暂停"}</span></span>
       <div class="src-actions">
-        <button class="small" onclick="syncOne()">同步说明</button>
+        <button class="small" onclick="syncOne('${s.id}')">同步</button>
         <button class="small" onclick="toggleSource('${s.id}', ${s.enabled ? 0 : 1})">${s.enabled ? "暂停" : "恢复"}</button>
         <button class="small" onclick="rotateToken('${s.id}')">换 Token</button>
         <button class="small danger" onclick="deleteSource('${s.id}')">删除</button>
@@ -321,6 +344,7 @@ async function refresh() {
     || '<tr><td colspan="6" class="muted">暂无节目，等待同步后刷新</td></tr>';
 
   checkCookie();
+  checkGhToken();
 }
 
 async function checkCookie() {
@@ -359,19 +383,41 @@ async function addSource() {
     title = $("favSelect").selectedOptions[0]?.dataset.title || "";
   }
   try {
-    await api("/api/sources", { method: "POST",
+    const r = await api("/api/sources", { method: "POST",
       body: JSON.stringify({ type, input, title }) });
-    $("addMsg").textContent = "添加成功，等待每日同步（09:00 JST）或到 GitHub Actions 手动运行 bili2pod-sync 拉取节目";
+    $("addMsg").textContent = r.sync && r.sync.dispatched
+      ? "添加成功，已自动触发同步，约几分钟后点「刷新数据」看昵称/封面/节目"
+      : "添加成功，但未自动同步：" + ((r.sync && r.sync.error) || "等待每日同步 09:00 JST");
     refresh();
   } catch (e) { $("addMsg").textContent = e.message; }
 }
 
-function syncHint() {
-  // Worker 直连 B 站必被 412，抓取只在 GitHub Actions 执行
-  $("syncMsg").textContent = "同步由 GitHub Actions 执行：到仓库 Actions 页手动运行 bili2pod-sync，或等待每日 09:00 JST 自动同步，完成后点「刷新数据」";
+async function doSync(path) {
+  $("syncMsg").textContent = "正在触发同步…";
+  try {
+    const r = await api(path, { method: "POST" });
+    $("syncMsg").textContent = r.message || "已触发同步，约几分钟后点「刷新数据」";
+  } catch (e) { $("syncMsg").textContent = e.message; }
 }
-function syncAll() { syncHint(); }
-function syncOne() { syncHint(); }
+function syncAll() { doSync("/api/sync"); }
+function syncOne(id) { doSync(`/api/sources/${id}/sync`); }
+async function checkGhToken() {
+  try {
+    const s = await api("/api/gh-token/status");
+    $("ghStatus").innerHTML = s.set
+      ? '<span class="ok">GitHub Token 已设置，加源/点同步会自动触发 Actions</span>'
+      : '<span class="err">未设置 GitHub Token：加源不会自动同步。填入有 Actions 写权限的 Token（fine-grained 选本仓库 Actions: Read and write）</span>';
+  } catch (e) { $("ghStatus").textContent = "状态检查失败：" + e.message; }
+}
+async function saveGhToken() {
+  try {
+    await api("/api/gh-token", { method: "POST",
+      body: JSON.stringify({ token: $("ghInput").value }) });
+    $("ghInput").value = "";
+    $("ghMsg").textContent = "已加密保存";
+    checkGhToken();
+  } catch (e) { $("ghMsg").textContent = e.message; }
+}
 async function toggleSource(id, enabled) {
   await api(`/api/sources/${id}`, { method: "PATCH",
     body: JSON.stringify({ enabled: !!enabled }) }); refresh();

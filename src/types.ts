@@ -14,6 +14,8 @@ export interface Env {
   PUBLIC_ORIGIN?: string;
   /** RSS itunes:owner email（部署时注入，不写进仓库） */
   OWNER_EMAIL?: string;
+  /** GitHub workflow_dispatch token（可选 secret；后台 D1 加密保存优先） */
+  GH_DISPATCH_TOKEN?: string;
   ADMIN_TOKEN: string;
   TOKEN_SECRET: string;
   ENCRYPTION_KEY: string;

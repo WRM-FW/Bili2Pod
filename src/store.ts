@@ -43,3 +43,26 @@ export async function loadBiliCookie(env: Env): Promise<string | null> {
 export async function hasBiliCookie(env: Env): Promise<boolean> {
   return (await getSetting(env, COOKIE_KEY)) !== null;
 }
+
+const GH_TOKEN_KEY = "gh_dispatch_token_enc";
+
+export async function saveGhToken(env: Env, token: string): Promise<void> {
+  const enc = await encryptText(env.ENCRYPTION_KEY, token.trim());
+  await setSetting(env, GH_TOKEN_KEY, enc);
+}
+
+export async function loadGhToken(env: Env): Promise<string | null> {
+  const enc = await getSetting(env, GH_TOKEN_KEY);
+  if (enc) {
+    try { return await decryptText(env.ENCRYPTION_KEY, enc); } catch { /* fall through */ }
+  }
+  return env.GH_DISPATCH_TOKEN?.trim() || null;
+}
+
+export async function hasGhToken(env: Env): Promise<boolean> {
+  return (await loadGhToken(env)) !== null;
+}
+
+export async function deleteGhToken(env: Env): Promise<void> {
+  await deleteSetting(env, GH_TOKEN_KEY);
+}

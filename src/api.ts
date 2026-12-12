@@ -5,9 +5,13 @@ import { BiliClient } from "./bili.ts";
 import { handleIngest } from "./ingest.ts";
 import { publicOrigin, regenerateRss } from "./rss.ts";
 import {
+  deleteGhToken,
   hasBiliCookie,
+  hasGhToken,
   loadBiliCookie,
+  loadGhToken,
   saveBiliCookie,
+  saveGhToken,
 } from "./store.ts";
 import type { Env, SourceRow, SourceType } from "./types.ts";
 import { storageMode } from "./types.ts";
@@ -18,6 +22,35 @@ function json(data: unknown, status = 200): Response {
     status,
     headers: { "Content-Type": "application/json; charset=utf-8" },
   });
+}
+
+export interface DispatchResult { dispatched: boolean; error?: string }
+
+/** 触发 GitHub Actions bili2pod-sync（workflow_dispatch）。无 token 时明确返回未配置。 */
+export async function dispatchGhSync(env: Env): Promise<DispatchResult> {
+  const token = await loadGhToken(env);
+  if (!token) return { dispatched: false, error: "未设置 GitHub Token，请在后台「GitHub Token」处填入（需 Actions 写权限），或到仓库 Actions 页手动运行 bili2pod-sync" };
+  try {
+    const res = await fetch(
+      "https://api.github.com/repos/WRM-FW/Bili2Pod/actions/workflows/sync.yml/dispatches",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+          "X-GitHub-Api-Version": "2022-11-28",
+          "User-Agent": "Bili2Pod",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ref: "main" }),
+      },
+    );
+    if (res.status === 204) return { dispatched: true };
+    const text = (await res.text()).slice(0, 200);
+    return { dispatched: false, error: `GitHub dispatch 失败 HTTP ${res.status}: ${text}` };
+  } catch (e) {
+    return { dispatched: false, error: `GitHub dispatch 请求失败: ${(e as Error).message.slice(0, 200)}` };
+  }
 }
 
 export function isAdmin(req: Request, env: Env): boolean {
@@ -86,6 +119,7 @@ export async function handleApi(
         kvCapacityBytes: 900 * 1024 * 1024,
         lastSyncRun: lastRun,
         cookieSet: await hasBiliCookie(env),
+        ghTokenSet: await hasGhToken(env),
       });
     }
 
@@ -152,7 +186,8 @@ export async function handleApi(
       const source = await env.DB.prepare("SELECT * FROM sources WHERE id = ?")
         .bind(id)
         .first<SourceRow>();
-      return json({ source: await sourceView(env, source!, origin) }, 201);
+      const sync = await dispatchGhSync(env);
+      return json({ source: await sourceView(env, source!, origin), sync }, 201);
     }
 
     const sourceMatch = /^\/api\/sources\/([A-Za-z0-9]+)(\/.*)?$/.exec(path);
@@ -201,12 +236,33 @@ export async function handleApi(
         return json({ source: await sourceView(env, fresh!, origin) });
       }
       if (sub === "/sync" && method === "POST") {
-        return json({ ok: false, error: "Worker 直连 B 站会被 412 拦截，请到 GitHub Actions 手动运行 bili2pod-sync，或等待每日 09:00 JST 自动同步" }, 409);
+        const sync = await dispatchGhSync(env);
+        return sync.dispatched
+          ? json({ ok: true, dispatched: true, message: "已触发 GitHub Actions 同步，约几分钟后刷新" })
+          : json({ ok: false, dispatched: false, error: sync.error }, 409);
       }
     }
 
     if (path === "/api/sync" && method === "POST") {
-      return json({ ok: false, error: "Worker 直连 B 站会被 412 拦截，请到 GitHub Actions 手动运行 bili2pod-sync，或等待每日 09:00 JST 自动同步" }, 409);
+      const sync = await dispatchGhSync(env);
+      return sync.dispatched
+        ? json({ ok: true, dispatched: true, message: "已触发 GitHub Actions 同步，约几分钟后刷新" })
+        : json({ ok: false, dispatched: false, error: sync.error }, 409);
+    }
+
+    if (path === "/api/gh-token/status" && method === "GET") {
+      return json({ set: await hasGhToken(env) });
+    }
+    if (path === "/api/gh-token" && method === "POST") {
+      const body = (await req.json()) as { token?: string };
+      const token = body.token?.trim() ?? "";
+      if (token.length < 20) return json({ error: "GitHub Token 格式不对" }, 400);
+      await saveGhToken(env, token);
+      return json({ ok: true, set: true });
+    }
+    if (path === "/api/gh-token" && method === "DELETE") {
+      await deleteGhToken(env);
+      return json({ ok: true, set: false });
     }
 
     if (path === "/api/episodes" && method === "GET") {

@@ -43,6 +43,18 @@ export function httpsUrl(url: string): string {
   return url.startsWith("http://") ? "https://" + url.slice(7) : url;
 }
 
+/** hdslb 图床有防盗链，后台与 Apple 直链都会被挡，统一走 Worker /img 代理。 */
+export function proxiedImageUrl(origin: string, url: string): string {
+  const u = httpsUrl(url);
+  try {
+    const parsed = new URL(u);
+    if (parsed.hostname === "hdslb.com" || parsed.hostname.endsWith(".hdslb.com")) {
+      return `${origin}/img?u=${encodeURIComponent(u)}`;
+    }
+  } catch { /* 非法 URL 原样返回 */ }
+  return u;
+}
+
 /** RSS 内链固定域名：优先 PUBLIC_ORIGIN，避免经 workers.dev 请求时漂移。 */
 export function publicOrigin(env: Env, fallback: string): string {
   return (env.PUBLIC_ORIGIN || fallback).replace(/\/$/, "");
@@ -56,7 +68,7 @@ export function buildRssXml(
   ownerEmail = "owner@example.com",
 ): string {
   // 频道封面优先源封面（UP 头像为方形，符合 Apple 要求），无封面才用默认图。
-  const cover = source.cover ? httpsUrl(source.cover) : `${origin}/podcast-cover.png?v=2`;
+  const cover = source.cover ? proxiedImageUrl(origin, source.cover) : `${origin}/podcast-cover.jpg?v=3`;
   const rssUrl = `${origin}/rss/${source.id}/${token}.xml`;
   const title = source.title || "Bili2Pod";
   const summary = `${title} - Bili2Pod 私人播客`;
@@ -75,13 +87,13 @@ export function buildRssXml(
       <itunes:duration>${formatDuration(ep.duration)}</itunes:duration>
       <itunes:episodeType>full</itunes:episodeType>
       <itunes:explicit>false</itunes:explicit>
-      <itunes:image href="${escapeXml(ep.cover ? httpsUrl(ep.cover) : cover)}"/>
+      <itunes:image href="${escapeXml(ep.cover ? proxiedImageUrl(origin, ep.cover) : cover)}"/>
     </item>`;
     })
     .join("\n");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<!-- bili2pod-rss-v6 -->
+<!-- bili2pod-rss-v7 -->
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>${escapeXml(title)}</title>
@@ -155,7 +167,7 @@ export async function getRss(
     cached &&
     cached.origin === origin &&
     cached.token_version === source.token_version &&
-    cached.xml.includes("bili2pod-rss-v6")
+    cached.xml.includes("bili2pod-rss-v7")
   ) {
     return cached.xml;
   }

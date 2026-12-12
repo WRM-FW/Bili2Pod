@@ -203,12 +203,40 @@ async function serveCover(
   return new Response(res.body, { status: 200, headers: h });
 }
 
+async function serveImg(req: Request, url: URL): Promise<Response> {
+  const target = url.searchParams.get("u") ?? "";
+  let parsed: URL;
+  try { parsed = new URL(target); } catch { return new Response("Bad Request", { status: 400 }); }
+  // 防 SSRF：仅 https + hdslb.com 及其子域
+  if (parsed.protocol !== "https:" ||
+      !(parsed.hostname === "hdslb.com" || parsed.hostname.endsWith(".hdslb.com"))) {
+    return new Response("Forbidden", { status: 403 });
+  }
+  const res = await fetch(parsed.toString(), {
+    method: req.method === "HEAD" ? "GET" : "GET",
+    headers: { ...CDN_HEADERS, Referer: "https://www.bilibili.com/" },
+    cf: { cacheTtl: 604800, cacheEverything: true },
+  } as RequestInit);
+  if (!res.ok || !res.body) return new Response("图片不可用", { status: 502 });
+  const h = new Headers();
+  h.set("Content-Type", res.headers.get("Content-Type") ?? "image/jpeg");
+  h.set("Cache-Control", "public, max-age=604800, immutable");
+  const len = res.headers.get("Content-Length");
+  if (len) h.set("Content-Length", len);
+  if (req.method === "HEAD") { await res.body.cancel().catch(() => undefined); return new Response(null, { status: 200, headers: h }); }
+  return new Response(res.body, { status: 200, headers: h });
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     const path = url.pathname;
 
     if (path.startsWith("/api/")) return handleApi(req, env, url);
+
+    if (path === "/img" && (req.method === "GET" || req.method === "HEAD")) {
+      return serveImg(req, url);
+    }
 
     const rssMatch = /^\/rss\/([A-Za-z0-9]+)\/([A-Za-z0-9_-]+)\.xml$/.exec(path);
     if (rssMatch && (req.method === "GET" || req.method === "HEAD")) {
