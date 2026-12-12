@@ -34,6 +34,8 @@ export interface IngestEpisodeInput {
   cover: string;
   pubdate: number;
   duration: number;
+  /** 列表位置（0=最新）；收藏夹/稍后再看据此刷新 added_at 排序 */
+  position: number | null;
 }
 
 const BVID_RE = /^BV[0-9A-Za-z]{10}$/;
@@ -64,6 +66,10 @@ export function validateEpisodeInput(
       cover: str(v.cover, 1000),
       pubdate: num(v.pubdate),
       duration: num(v.duration),
+      position:
+        Number.isInteger(Number(v.position)) && Number(v.position) >= 0
+          ? Math.min(Number(v.position), 100000)
+          : null,
     },
   };
 }
@@ -190,9 +196,9 @@ async function ingestEpisodes(req: Request, env: Env): Promise<Response> {
   if (body.episodes.length > 200) {
     return json({ error: "单批最多 200 集" }, 400);
   }
-  const source = await env.DB.prepare("SELECT id FROM sources WHERE id = ?")
+  const source = await env.DB.prepare("SELECT id, type FROM sources WHERE id = ?")
     .bind(body.sourceId)
-    .first<{ id: string }>();
+    .first<{ id: string; type: string }>();
   if (!source) return json({ error: "订阅源不存在" }, 404);
 
   const now = nowSeconds();
@@ -273,10 +279,17 @@ async function ingestEpisodes(req: Request, env: Env): Promise<Response> {
         .bind(randomId(), row.episode_id)
         .run();
     }
+    // 收藏夹/稍后再看按列表位置刷新 added_at（now-position），
+    // 使排序恒等于列表新→旧，积压集新入库也不会冲到新加入集前面。
+    const refreshOrder = source.type !== "up" && ep.position !== null;
+    const addedAt = refreshOrder ? now - (ep.position as number) : now;
     const link = await env.DB.prepare(
-      "INSERT OR IGNORE INTO source_episodes (source_id, episode_id, added_at) VALUES (?, ?, ?)",
+      refreshOrder
+        ? `INSERT INTO source_episodes (source_id, episode_id, added_at) VALUES (?, ?, ?)
+           ON CONFLICT(source_id, episode_id) DO UPDATE SET added_at = excluded.added_at`
+        : "INSERT OR IGNORE INTO source_episodes (source_id, episode_id, added_at) VALUES (?, ?, ?)",
     )
-      .bind(body.sourceId, row.episode_id, now)
+      .bind(body.sourceId, row.episode_id, addedAt)
       .run();
     if ((link.meta.changes ?? 0) > 0) linked++;
 

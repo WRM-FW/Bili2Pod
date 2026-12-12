@@ -114,7 +114,10 @@ export async function syncSource(
           .bind(item.bvid, page.cid)
           .first<{ id: string }>();
         if (!ep) continue;
-        const linked = await linkEpisode(env, source.id, ep.id, now);
+        const linked = await linkEpisode(
+          env, source.id, ep.id, source.type === "up" ? now : now - (candidates - 1),
+          source.type !== "up",
+        );
         if (linked) added++;
         await ensureAudioRow(env, ep.id);
       }
@@ -128,7 +131,10 @@ export async function syncSource(
       for (const ep of results) {
         if (candidates >= episodeCap) break;
         candidates++;
-        const linked = await linkEpisode(env, source.id, ep.id, now);
+        const linked = await linkEpisode(
+          env, source.id, ep.id, source.type === "up" ? now : now - (candidates - 1),
+          source.type !== "up",
+        );
         if (linked) added++;
         await ensureAudioRow(env, ep.id);
       }
@@ -149,12 +155,16 @@ async function linkEpisode(
   env: Env,
   sourceId: string,
   episodeId: string,
-  now: number,
+  addedAt: number,
+  refreshOrder = false,
 ): Promise<boolean> {
   const res = await env.DB.prepare(
-    "INSERT OR IGNORE INTO source_episodes (source_id, episode_id, added_at) VALUES (?, ?, ?)",
+    refreshOrder
+      ? `INSERT INTO source_episodes (source_id, episode_id, added_at) VALUES (?, ?, ?)
+         ON CONFLICT(source_id, episode_id) DO UPDATE SET added_at = excluded.added_at`
+      : "INSERT OR IGNORE INTO source_episodes (source_id, episode_id, added_at) VALUES (?, ?, ?)",
   )
-    .bind(sourceId, episodeId, now)
+    .bind(sourceId, episodeId, addedAt)
     .run();
   return (res.meta.changes ?? 0) > 0;
 }

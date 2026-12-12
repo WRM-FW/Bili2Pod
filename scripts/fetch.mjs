@@ -517,7 +517,8 @@ async function syncSource(bili, ingest, source, budget) {
     let pages;
     let detail = null;
     if (known?.length) {
-      if (known.every((ep) => ep.stored)) {
+      // UP 已落盘整段跳过；收藏夹/稍后再看仍回写以刷新列表位置排序
+      if (source.type === "up" && known.every((ep) => ep.stored)) {
         result.skippedStored += known.length;
         continue;
       }
@@ -542,8 +543,10 @@ async function syncSource(bili, ingest, source, budget) {
 
     pages = takeEpisodePages(pages, episodeCap - candidates);
     if (!pages.length) break;
+    const positionBase = candidates;
     candidates += pages.length;
-    const episodes = pages.map((page) => ({
+    const episodes = pages.map((page, pageIdx) => ({
+      position: positionBase + pageIdx,
       bvid: item.bvid,
       cid: page.cid,
       aid: item.aid ?? detail?.aid ?? null,
@@ -559,7 +562,14 @@ async function syncSource(bili, ingest, source, budget) {
 
     let upsert;
     try {
-      upsert = await ingest.episodes(source.id, episodes);
+      // ingest 单批上限 200 集，超长多 P 分批回写
+      upsert = { created: 0, errors: [], results: [] };
+      for (let i = 0; i < episodes.length; i += 200) {
+        const part = await ingest.episodes(source.id, episodes.slice(i, i + 200));
+        upsert.created += part.created ?? 0;
+        upsert.errors.push(...(part.errors ?? []));
+        upsert.results.push(...(part.results ?? []));
+      }
     } catch (e) {
       result.failed += episodes.length;
       log(`  元数据回写失败 ${item.bvid}：${sanitize(e.message)}`);

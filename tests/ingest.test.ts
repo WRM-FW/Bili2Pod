@@ -79,3 +79,12 @@ test("ingest report 校验：过滤非法源条目", () => {
   assert.deepEqual(empty.sources, []);
   assert.equal(empty.trigger, "actions");
 });
+
+test("ingest position 校验：合法位置保留，非法置 null", () => {
+  const ok = validateEpisodeInput({ bvid: "BV18eyUzJEHm", cid: 1, position: 0 });
+  assert.equal(ok.ok && ok.value.position, 0);
+  const bad = validateEpisodeInput({ bvid: "BV18eyUzJEHm", cid: 1, position: -1 });
+  assert.equal(bad.ok && bad.value.position, null);
+  const none = validateEpisodeInput({ bvid: "BV18eyUzJEHm", cid: 1 });
+  assert.equal(none.ok && none.value.position, null);
+});
