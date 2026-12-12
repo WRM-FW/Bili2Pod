@@ -18,7 +18,7 @@ export interface RssEpisode {
   size: number;
 }
 
-const MAX_EPISODES = 300;
+const MAX_EPISODES = 10;
 
 export async function rssEpisodes(
   env: Env,
@@ -60,7 +60,7 @@ export function buildRssXml(
       <itunes:summary>${escapeXml(ep.description || ep.title)}</itunes:summary>
       <guid isPermaLink="false">${escapeXml(ep.bvid)}:${ep.cid}</guid>
       <pubDate>${pub}</pubDate>
-      <enclosure url="${escapeXml(audioUrl)}" length="${ep.size}" type="audio/mp4"/>
+      <enclosure url="${escapeXml(audioUrl)}" length="${ep.size}" type="audio/x-m4a"/>
       <itunes:duration>${formatDuration(ep.duration)}</itunes:duration>
       <itunes:episodeType>full</itunes:episodeType>
       <itunes:explicit>false</itunes:explicit>
@@ -70,14 +70,14 @@ export function buildRssXml(
     .join("\n");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<!-- bili2pod-rss-v2 -->
+<!-- bili2pod-rss-v3 -->
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>${escapeXml(title)}</title>
     <link>https://www.bilibili.com/</link>
     <atom:link href="${escapeXml(rssUrl)}" rel="self" type="application/rss+xml"/>
     <description>${escapeXml(summary)}</description>
-    <language>zh-cn</language>
+    <language>zh-CN</language>
     <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>
     <image>
       <url>${escapeXml(cover)}</url>
@@ -88,6 +88,7 @@ export function buildRssXml(
     <itunes:summary>${escapeXml(summary)}</itunes:summary>
     <itunes:owner>
       <itunes:name>Bili2Pod</itunes:name>
+      <itunes:email>opveesv@gmail.com</itunes:email>
     </itunes:owner>
     <itunes:image href="${escapeXml(cover)}"/>
     <itunes:category text="Leisure"/>
@@ -141,7 +142,7 @@ export async function getRss(
     cached &&
     cached.origin === origin &&
     cached.token_version === source.token_version &&
-    cached.xml.includes("bili2pod-rss-v2")
+    cached.xml.includes("bili2pod-rss-v3")
   ) {
     return cached.xml;
   }

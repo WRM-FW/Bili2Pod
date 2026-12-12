@@ -137,7 +137,7 @@ test("RSS 生成：guid 稳定、enclosure 真实大小、itunes:block", () => {
   );
   assert.match(xml, /<itunes:block>Yes<\/itunes:block>/);
   assert.match(xml, /<guid isPermaLink="false">BV18eyUzJEHm:123<\/guid>/);
-  assert.match(xml, /length="1504137" type="audio\/mp4"/);
+  assert.match(xml, /length="1504137" type="audio\/x-m4a"/);
   assert.match(xml, /\/a\/src1\/tok123\/au1\.m4a/);
   assert.match(xml, /<itunes:duration>2:07<\/itunes:duration>/);
   assert.match(xml, /测试&lt;UP&gt;/);
@@ -147,6 +147,8 @@ test("RSS 生成：guid 稳定、enclosure 真实大小、itunes:block", () => {
   assert.match(xml, /<itunes:category text="Leisure"\/>/);
   assert.match(xml, /<itunes:summary>/);
   assert.match(xml, /<itunes:owner>/);
+  assert.match(xml, /<language>zh-CN<\/language>/);
+  assert.match(xml, /<itunes:email>opveesv@gmail\.com<\/itunes:email>/);
   assert.match(xml, /<itunes:type>episodic<\/itunes:type>/);
   assert.match(xml, /<atom:link href="https:\/\/bili2pod\.example\.workers\.dev\/rss\/src1\/tok123\.xml" rel="self"/);
   assert.match(xml, /<itunes:episodeType>full<\/itunes:episodeType>/);
