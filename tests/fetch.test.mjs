@@ -10,6 +10,7 @@ import {
   parseDurationString,
   sanitize,
   selectAudioStream,
+  shouldSkipMultiPart,
   signWbi,
   takeEpisodePages,
 } from "../scripts/fetch.mjs";
@@ -64,4 +65,13 @@ test("fetcher 抓取范围：每源最新15视频、20集候选截断", () => {
   assert.deepEqual(takeEpisodePages([1, 2, 3, 4], 2), [1, 2]);
   assert.deepEqual(takeEpisodePages([1, 2], 0), []);
   assert.deepEqual(takeEpisodePages([1, 2], -1), []);
+});
+
+test("fetcher 稍后再看多 P 整条跳过，UP/收藏夹照常展开", () => {
+  assert.equal(shouldSkipMultiPart("watchlater", 2), true);
+  assert.equal(shouldSkipMultiPart("watchlater", 100), true);
+  assert.equal(shouldSkipMultiPart("watchlater", 1), false);
+  assert.equal(shouldSkipMultiPart("watchlater", 0), false);
+  assert.equal(shouldSkipMultiPart("up", 5), false);
+  assert.equal(shouldSkipMultiPart("fav", 5), false);
 });

@@ -34,6 +34,7 @@ export interface CleanupReport {
   expired: number;
   capacityEvicted: number;
   prunedAssociations: number;
+  watchlaterMultiPartUnlinked: number;
   orphanEpisodes: number;
   orphanAudio: number;
   freedBytes: number;
@@ -198,6 +199,23 @@ export async function cleanupOrphans(
 }
 
 /**
+ * 稍后再看多 P 清理：解除 watchlater 源与多 P 视频（同 bvid 多 cid）
+ * episode 的关联；随后孤儿清理删独占 audio/episode，
+ * 被其他源共享的保留。返回解除关联数。
+ */
+export async function unlinkWatchlaterMultiPart(env: Env): Promise<number> {
+  const res = await env.DB.prepare(
+    `DELETE FROM source_episodes
+     WHERE source_id IN (SELECT id FROM sources WHERE type = 'watchlater')
+       AND episode_id IN (
+         SELECT e.id FROM episodes e
+         WHERE (SELECT COUNT(DISTINCT cid) FROM episodes WHERE bvid = e.bvid) > 1
+       )`,
+  ).run();
+  return res.meta.changes ?? 0;
+}
+
+/**
  * 每源修剪到最新 keep 集关联（排序与 RSS 一致：UP 按发布时间，
  * 收藏夹/稍后再看按加入时间），
  * 随后孤儿清理。共享集只要在任一源保留范围内就保留。
@@ -279,6 +297,7 @@ export async function deleteSourceCascade(
  * -> R2 > 9GB 时最旧优先删到 ≤8.5GB。返回完整报告。
  */
 export async function cleanupStorage(env: Env): Promise<CleanupReport> {
+  const watchlaterMultiPartUnlinked = await unlinkWatchlaterMultiPart(env);
   const prune = await pruneToLatestPerSource(env);
 
   const now = nowSeconds();
@@ -304,6 +323,7 @@ export async function cleanupStorage(env: Env): Promise<CleanupReport> {
     expired: expired.length,
     capacityEvicted,
     prunedAssociations: prune.prunedAssociations,
+    watchlaterMultiPartUnlinked,
     orphanEpisodes: prune.orphanEpisodes,
     orphanAudio: prune.orphanAudio,
     freedBytes: prune.freedBytes + expiredFreed + capacityFreed,

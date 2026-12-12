@@ -11,8 +11,9 @@
 //   SOURCE_ID     可选，只同步指定订阅源 id
 //
 // 行为：拉启用源与已存清单 -> UP/收藏夹只拉最新 15 个视频（第一页）、
-// 稍后再看全部条目 -> UP/收藏夹多 P 展开后最多 20 集候选（RSS 10 + 缓冲），
-// 稍后再看候选不限，
+// 稍后再看全部条目但多 P 视频整条跳过（不建 episode 不下载不进 RSS）->
+// UP/收藏夹多 P 展开后最多 20 集候选（RSS 10 + 缓冲），
+// 稍后再看单 P 候选不限，
 // 超出不建 episode 不下载 -> 逐集先 POST 元数据再 PUT 音频落 R2 ->
 // 单源失败不影响其他源 -> 最后 POST report。节流 >=1.5s，风控退避有限重试。
 // 日志绝不打印 Cookie/token/带签名直链。
@@ -36,6 +37,11 @@ export function limitCandidates(items, max = MAX_VIDEOS_PER_SOURCE) {
 /** 多 P 页按每源候选剩余额度截断。 */
 export function takeEpisodePages(pages, remaining) {
   return (pages ?? []).slice(0, Math.max(0, remaining));
+}
+
+/** 稍后再看多 P 视频整条跳过（不建 episode 不下载不进 RSS）；UP/收藏夹照常展开。 */
+export function shouldSkipMultiPart(sourceType, pageCount) {
+  return sourceType === "watchlater" && pageCount > 1;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -517,6 +523,11 @@ async function syncSource(bili, ingest, source, budget) {
     let pages;
     let detail = null;
     if (known?.length) {
+      // 稍后再看多 P 整条跳过（已知多 cid 即多 P；单 cid 为单 P）
+      if (shouldSkipMultiPart(source.type, known.length)) {
+        result.skippedMultiPart = (result.skippedMultiPart ?? 0) + 1;
+        continue;
+      }
       // UP 已落盘整段跳过；收藏夹/稍后再看仍回写以刷新列表位置排序
       if (source.type === "up" && known.every((ep) => ep.stored)) {
         result.skippedStored += known.length;
@@ -534,6 +545,11 @@ async function syncSource(bili, ingest, source, budget) {
         continue;
       }
       pages = detail.pages.filter((p) => p.cid);
+      if (shouldSkipMultiPart(source.type, pages.length)) {
+        result.skippedMultiPart = (result.skippedMultiPart ?? 0) + 1;
+        log(`  稍后再看多 P 跳过 ${item.bvid}（${pages.length} P）`);
+        continue;
+      }
       if (!pages.length) {
         result.failed++;
         log(`  无分P ${item.bvid}，跳过`);

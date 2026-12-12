@@ -72,6 +72,27 @@ function makeEnv() {
     if (q.startsWith("SELECT id, type FROM sources")) {
       return { results: db.sources.map((s) => ({ id: s.id, type: s.type ?? "up" })), changes: 0 };
     }
+    if (q.startsWith("DELETE FROM source_episodes") && q.includes("type = 'watchlater'")) {
+      const wlIds = new Set(
+        db.sources.filter((s) => s.type === "watchlater").map((s) => s.id),
+      );
+      const cidsByBvid = new Map<string, Set<unknown>>();
+      for (const e of db.episodes) {
+        const set = cidsByBvid.get(String(e.bvid)) ?? new Set();
+        set.add(e.cid);
+        cidsByBvid.set(String(e.bvid), set);
+      }
+      const multiEpIds = new Set(
+        db.episodes
+          .filter((e) => (cidsByBvid.get(String(e.bvid))?.size ?? 0) > 1)
+          .map((e) => e.id),
+      );
+      const before = db.source_episodes.length;
+      db.source_episodes = db.source_episodes.filter(
+        (r) => !(wlIds.has(r.source_id) && multiEpIds.has(r.episode_id)),
+      );
+      return { results: [], changes: before - db.source_episodes.length };
+    }
     if (q.startsWith("DELETE FROM source_episodes") && q.includes("LIMIT ?")) {
       const [sourceId, , keep] = args as [string, string, number];
       const type = db.sources.find((s) => s.id === sourceId)?.type ?? "up";
@@ -213,8 +234,10 @@ function addEpisode(
   pubdate: number,
   size = 100,
   fetchedAt = 1000,
+  bvid = id,
+  cid = 1,
 ) {
-  ctx.db.episodes.push({ id, pubdate });
+  ctx.db.episodes.push({ id, pubdate, bvid, cid });
   ctx.db.audio.push({
     id: `au-${id}`, episode_id: id, r2_key: `audio/${id}.m4a`, size,
     storage: "r2", cached: 1, status: "ready",
@@ -326,4 +349,28 @@ test("修剪跳过稍后再看：超 20 集全保留", async () => {
   assert.equal(r.prunedAssociations, 0);
   assert.equal(ctx.db.episodes.length, 25);
   assert.equal(ctx.db.source_episodes.length, 25);
+});
+
+test("稍后再看多 P 清理：解除关联、独占删对象、共享与单 P 保留", async () => {
+  const ctx = makeEnv();
+  ctx.db.sources.push({ id: "wl", type: "watchlater" }, { id: "up1", type: "up" });
+  // 多 P 视频 BVmulti 两集：p1 与 UP 共享，p2 仅稍后再看
+  addEpisode(ctx, "mp1", 3000, 400, Math.floor(Date.now()/1000), "BVmulti", 11);
+  addEpisode(ctx, "mp2", 3000, 600, Math.floor(Date.now()/1000), "BVmulti", 12);
+  // 稍后再看单 P
+  addEpisode(ctx, "single", 2000, 200, Math.floor(Date.now()/1000), "BVsingle", 21);
+  link(ctx, "wl", "mp1"); link(ctx, "wl", "mp2"); link(ctx, "wl", "single");
+  link(ctx, "up1", "mp1");
+
+  const r = await cleanupStorage(ctx.env);
+  assert.equal(r.watchlaterMultiPartUnlinked, 2);
+  assert.equal(r.orphanEpisodes, 1); // mp2 独占被删
+  assert.deepEqual(ctx.db.episodes.map((e) => e.id).sort(), ["mp1", "single"]);
+  assert.ok(!ctx.r2.has("audio/mp2.m4a"));
+  assert.ok(ctx.r2.has("audio/mp1.m4a") && ctx.r2.has("audio/single.m4a"));
+  // 稍后再看只剩单 P 关联
+  assert.deepEqual(
+    ctx.db.source_episodes.filter((x) => x.source_id === "wl").map((x) => x.episode_id),
+    ["single"],
+  );
 });

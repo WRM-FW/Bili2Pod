@@ -85,6 +85,8 @@ export async function syncSource(
       if (expanded >= 20) continue; // 本轮展开配额用完，下轮继续
       expanded++;
       const detail = await bili.videoPages(item.bvid);
+      // 稍后再看多 P 整条跳过（不建 episode 不下载不进 RSS）
+      if (source.type === "watchlater" && detail.pages.length > 1) continue;
       const pages = detail.pages.length
         ? detail.pages
         : [{ cid: 0, page: 1, part: "", duration: item.duration }];
@@ -128,6 +130,8 @@ export async function syncSource(
       )
         .bind(item.bvid)
         .all<{ id: string }>();
+      // 稍后再看多 P 整条跳过（已知多 cid 即多 P）
+      if (source.type === "watchlater" && results.length > 1) continue;
       for (const ep of results) {
         if (candidates >= episodeCap) break;
         candidates++;
