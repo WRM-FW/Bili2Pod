@@ -389,8 +389,8 @@ class IngestClient {
     return this.call("GET", "/api/ingest/sources");
   }
 
-  episodes(sourceId, episodes) {
-    return this.call("POST", "/api/ingest/episodes", { sourceId, episodes });
+  episodes(sourceId, episodes, orderBase) {
+    return this.call("POST", "/api/ingest/episodes", { sourceId, episodes, orderBase });
   }
 
   report(payload) {
@@ -476,6 +476,8 @@ async function downloadAndUpload(bili, ingest, bvid, cid) {
 // ---- 主流程 ----
 
 async function syncSource(bili, ingest, source, budget) {
+  // 整轮固定排序基准：逐集下载耗时下 added_at 不漂移、列表顺序不冲反
+  const orderBase = Math.floor(Date.now() / 1000);
   const result = {
     sourceId: source.id, ok: true, found: 0, added: 0,
     downloaded: 0, skippedStored: 0, failed: 0, error: null,
@@ -581,7 +583,7 @@ async function syncSource(bili, ingest, source, budget) {
       // ingest 单批上限 200 集，超长多 P 分批回写
       upsert = { created: 0, errors: [], results: [] };
       for (let i = 0; i < episodes.length; i += 200) {
-        const part = await ingest.episodes(source.id, episodes.slice(i, i + 200));
+        const part = await ingest.episodes(source.id, episodes.slice(i, i + 200), orderBase);
         upsert.created += part.created ?? 0;
         upsert.errors.push(...(part.errors ?? []));
         upsert.results.push(...(part.results ?? []));

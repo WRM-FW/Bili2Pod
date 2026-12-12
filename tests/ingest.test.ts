@@ -88,3 +88,16 @@ test("ingest position 校验：合法位置保留，非法置 null", () => {
   const none = validateEpisodeInput({ bvid: "BV18eyUzJEHm", cid: 1 });
   assert.equal(none.ok && none.value.position, null);
 });
+
+test("ingest 排序基准：orderBase 固定不随下载耗时漂移", async () => {
+  const { orderAddedAt } = await import("../src/ingest.ts");
+  const base = 1700000000;
+  // 后处理集 ingest 时 now 已晚 10 分钟，added_at 仍按 base-position
+  assert.equal(orderAddedAt(base, 0, base + 600), base);
+  assert.equal(orderAddedAt(base, 5, base + 600), base - 5);
+  assert.ok(orderAddedAt(base, 0, base + 600) > orderAddedAt(base, 5, base + 60));
+  // 非法/过旧/未来 orderBase 回退 now
+  assert.equal(orderAddedAt(undefined, 3, base), base - 3);
+  assert.equal(orderAddedAt(base - 8 * 86400, 3, base), base - 3);
+  assert.equal(orderAddedAt(base + 3600, 3, base), base - 3);
+});

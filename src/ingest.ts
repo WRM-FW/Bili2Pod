@@ -74,6 +74,22 @@ export function validateEpisodeInput(
   };
 }
 
+/**
+ * 列表位置 -> added_at：必须以整轮同步固定的 orderBase 为基准，
+ * 不能用每批 ingest 的 now——逐集下载耗时数分钟，后处理集的 now 更大，
+ * 会把列表顺序冲反。orderBase 非法/过旧/未来时回退 now。
+ */
+export function orderAddedAt(
+  orderBase: unknown,
+  position: number,
+  now: number,
+): number {
+  const base = Number(orderBase);
+  const valid =
+    Number.isInteger(base) && base > now - 7 * 86400 && base <= now + 300;
+  return (valid ? base : now) - position;
+}
+
 /** 容量守卫：已用 + 新增 超过上限则拒绝（替换同集旧副本时旧大小先扣除）。 */
 export function capacityAllows(
   usedBytes: number,
@@ -189,6 +205,7 @@ async function ingestEpisodes(req: Request, env: Env): Promise<Response> {
   const body = (await req.json().catch(() => null)) as {
     sourceId?: string;
     episodes?: unknown[];
+    orderBase?: unknown;
   } | null;
   if (!body?.sourceId || !Array.isArray(body.episodes)) {
     return json({ error: "需要 {sourceId, episodes[]}" }, 400);
@@ -279,10 +296,12 @@ async function ingestEpisodes(req: Request, env: Env): Promise<Response> {
         .bind(randomId(), row.episode_id)
         .run();
     }
-    // 收藏夹/稍后再看按列表位置刷新 added_at（now-position），
-    // 使排序恒等于列表新→旧，积压集新入库也不会冲到新加入集前面。
+    // 收藏夹/稍后再看按列表位置刷新 added_at（orderBase-position，
+    // orderBase 为整轮同步固定基准），使排序恒等于列表新→旧。
     const refreshOrder = source.type !== "up" && ep.position !== null;
-    const addedAt = refreshOrder ? now - (ep.position as number) : now;
+    const addedAt = refreshOrder
+      ? orderAddedAt(body.orderBase, ep.position as number, now)
+      : now;
     const link = await env.DB.prepare(
       refreshOrder
         ? `INSERT INTO source_episodes (source_id, episode_id, added_at) VALUES (?, ?, ?)
