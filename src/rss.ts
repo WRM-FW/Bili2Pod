@@ -56,7 +56,7 @@ export function buildRssXml(
   ownerEmail = "owner@example.com",
 ): string {
   // 频道封面优先源封面（UP 头像为方形，符合 Apple 要求），无封面才用默认图。
-  const cover = source.cover ? httpsUrl(source.cover) : `${origin}/podcast-cover.png`;
+  const cover = source.cover ? httpsUrl(source.cover) : `${origin}/podcast-cover.png?v=2`;
   const rssUrl = `${origin}/rss/${source.id}/${token}.xml`;
   const title = source.title || "Bili2Pod";
   const summary = `${title} - Bili2Pod 私人播客`;
@@ -81,7 +81,7 @@ export function buildRssXml(
     .join("\n");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<!-- bili2pod-rss-v5 -->
+<!-- bili2pod-rss-v6 -->
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>${escapeXml(title)}</title>
@@ -155,7 +155,7 @@ export async function getRss(
     cached &&
     cached.origin === origin &&
     cached.token_version === source.token_version &&
-    cached.xml.includes("bili2pod-rss-v5")
+    cached.xml.includes("bili2pod-rss-v6")
   ) {
     return cached.xml;
   }

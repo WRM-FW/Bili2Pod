@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bili2Pod — B 站私人播客</title>
-<link rel="icon" href="/podcast-cover.png">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
   :root{
     --bg:#f6f7f9; --surface:#fff; --surface2:#eef1f5; --text:#16181d; --muted:#68707d;
@@ -120,7 +121,7 @@
 <body>
 <header class="top">
   <div class="top-in">
-    <img class="logo" src="/podcast-cover.png" alt="Bili2Pod">
+    <img class="logo" src="/favicon.png" alt="Bili2Pod">
     <div class="brand">Bili2Pod<small>B 站私人播客 · 管理后台</small></div>
     <span class="badge" id="statusBadge">未登录</span>
     <div class="spacer"></div>
@@ -295,8 +296,8 @@ async function refresh() {
 
   $("sources").innerHTML = sources.sources.map((s) => `
     <div class="src-row">
-      <img class="src-cover" src="${esc((s.cover || "/podcast-cover.png").replace(/^http:/, "https:"))}" alt=""
-           onerror="this.src='/podcast-cover.png'">
+      <img class="src-cover" src="${esc((s.cover || "/podcast-cover.png?v=2").replace(/^http:/, "https:"))}" alt=""
+           onerror="this.src='/podcast-cover.png?v=2'">
       <div><div class="src-title">${esc(s.title)}</div>
         <div class="src-meta">${esc(s.external_id)} · 上次同步 ${fmtTime(s.last_sync_at)}
         ${s.last_error ? `· <span class="err">${esc(s.last_error)}</span>` : ""}</div></div>
