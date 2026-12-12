@@ -268,8 +268,28 @@ export default {
       return serveCover(env, source, coverMatch[3]);
     }
 
-    // 其余路径交静态资源（管理后台）
-    return env.ASSETS.fetch(req);
+    // 其余路径交静态资源（管理后台）。部署通道可能把静态资源
+    // Content-Type 丢成 application/octet-stream，导致浏览器下载
+    // index 而非渲染；按扩展名重写 MIME。
+    const assetRes = await env.ASSETS.fetch(req);
+    const mimeByExt: Record<string, string> = {
+      ".html": "text/html; charset=utf-8",
+      ".jpg": "image/jpeg",
+      ".jpeg": "image/jpeg",
+      ".png": "image/png",
+      ".js": "text/javascript; charset=utf-8",
+      ".css": "text/css; charset=utf-8",
+      ".svg": "image/svg+xml",
+      ".ico": "image/x-icon",
+      ".json": "application/json; charset=utf-8",
+    };
+    const ext = path === "/" ? ".html" : path.slice(path.lastIndexOf(".")).toLowerCase();
+    const mime = mimeByExt[ext];
+    if (!mime) return assetRes;
+    const h = new Headers(assetRes.headers);
+    h.set("Content-Type", mime);
+    h.delete("Content-Disposition");
+    return new Response(assetRes.body, { status: assetRes.status, headers: h });
   },
 
   // Cron（UTC 00:00 = 日本 09:00）只做 30 天过期清理；同步由 GitHub
