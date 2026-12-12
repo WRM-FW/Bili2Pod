@@ -65,6 +65,28 @@ Cron `0 0 * * *`（UTC 00:00 = 日本时间 09:00）派发 Workflow：
 后台可手动触发全部或单源同步。下载/探针失败重试上限 3 次；
 一源失败不影响其他源，错误记录在订阅源上。
 
+## GitHub Actions 抓取（现行同步通道）
+
+2026-12-12 生产实测：B 站对 Cloudflare Workers 出口 IP 全面 HTTP 412
+（带有效登录 Cookie 也拦），Worker 内同步不可用。现行架构改为
+GitHub Actions 定时抓取、Worker 只负责存储/RSS/播放：
+
+- `.github/workflows/sync.yml`：每日 UTC 00:00（日本 09:00）+
+  手动触发，Node 20 运行 `scripts/fetch.mjs`（零第三方依赖）。
+  仓库 Secrets 需配置 `BILI_COOKIE`（B 站登录 Cookie）与
+  `INGEST_TOKEN`（Worker 的 `ADMIN_TOKEN`），均不入代码/日志。
+- fetcher 复用 Worker 版 B 站逻辑（WBI 签名、UP ps=30、收藏夹 ps=20、
+  稍后再看、多 P 展开、playurl fnval=16 选最高 AAC、Range+Referer
+  下载、backupUrl 兜底），节流 ≥1.5s，-352/-799/412 退避有限重试；
+  单源失败不影响其他源，失败不清已有数据。
+- Worker ingest 接口（`ADMIN_TOKEN` 鉴权）：`GET /api/ingest/sources`
+  （启用源+已存清单+R2 已用）、`POST /api/ingest/episodes`
+  （元数据 add-only upsert）、`PUT /api/ingest/audio/:bvid/:cid`
+  （流式转存 R2，>8GB 容量守卫拒绝）、`POST /api/ingest/report`
+  （记同步运行、更新源状态、刷新 RSS 缓存）。
+- 音频落 R2 后 `expires_at = fetched_at + 30 天`，未满 30 天不删除；
+  容量不足暂停新增并回报，绝不提前删腾位。
+
 ## 私人 RSS 与安全
 
 - 每个订阅源独立 RSS：`/rss/{sourceId}/{token}.xml`，token 为

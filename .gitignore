@@ -7,3 +7,6 @@ node_modules/
 .DS_Store
 .secrets.local
 dist/
+
+probe-result.txt
+probe2-result.txt

@@ -2,8 +2,10 @@
 // Cookie 只进不出：更新接口校验登录态后加密存 D1，状态接口只回是否有效/昵称。
 
 import { BiliClient } from "./bili.ts";
+import { handleIngest } from "./ingest.ts";
 import { regenerateRss } from "./rss.ts";
 import {
+  getSetting,
   hasBiliCookie,
   loadBiliCookie,
   saveBiliCookie,
@@ -42,8 +44,15 @@ export async function handleApi(
 ): Promise<Response> {
   if (!isAdmin(req, env)) return json({ error: "未授权" }, 401);
   const origin = url.origin;
-  // 记录公开 origin，供 Workflow 同步后预生成 RSS 缓存
-  await setSetting(env, "public_origin", origin);
+  // 记录公开 origin，供同步后预生成 RSS 缓存（仅变化时写，避免 ingest
+  // 逐集上传时每请求一次 D1 写）
+  if ((await getSetting(env, "public_origin")) !== origin) {
+    await setSetting(env, "public_origin", origin);
+  }
+
+  // GitHub Actions fetcher 回写接口（同 ADMIN_TOKEN 鉴权）
+  const ingest = await handleIngest(req, env, url);
+  if (ingest) return ingest;
 
   const path = url.pathname;
   const method = req.method;
@@ -236,7 +245,17 @@ export async function handleApi(
       const bili = new BiliClient(env, cookie);
       const login = await bili.checkLogin();
       if (!login.loggedIn || !login.mid) {
-        return json({ error: "Cookie 已失效，请更新" }, 400);
+        return json(
+          {
+            error: login.inconclusive
+              ? `校验被风控拦截，无法拉取收藏夹列表（${login.message ?? "未知"}）`
+              : "Cookie 已失效，请更新",
+            inconclusive: login.inconclusive,
+            status: login.status,
+            code: login.code,
+          },
+          400,
+        );
       }
       const folders = await bili.favoriteFolders(login.mid);
       return json({ folders });
@@ -248,19 +267,41 @@ export async function handleApi(
       if (!cookie) return json({ error: "Cookie 为空" }, 400);
       const bili = new BiliClient(env, cookie);
       const login = await bili.checkLogin();
-      if (!login.loggedIn) {
+      if (!login.loggedIn && !login.inconclusive) {
         return json({ error: "Cookie 校验失败（未登录），未保存" }, 400);
       }
       await saveBiliCookie(env, cookie);
+      if (login.inconclusive) {
+        return json({
+          ok: true,
+          uname: null,
+          inconclusive: true,
+          status: login.status,
+          code: login.code,
+          warning: "校验被风控拦截，已保存待同步验证",
+        });
+      }
       return json({ ok: true, uname: login.uname });
     }
 
     if (path === "/api/cookie/status" && method === "GET") {
       const cookie = await loadBiliCookie(env);
-      if (!cookie) return json({ set: false, valid: false, uname: null });
+      if (!cookie) {
+        return json({ set: false, valid: false, inconclusive: false, uname: null });
+      }
       const bili = new BiliClient(env, cookie);
       const login = await bili.checkLogin();
-      return json({ set: true, valid: login.loggedIn, uname: login.uname });
+      return json({
+        set: true,
+        valid: login.loggedIn,
+        inconclusive: login.inconclusive,
+        uname: login.uname,
+        status: login.status,
+        code: login.code,
+        ...(login.inconclusive
+          ? { warning: "校验被风控拦截，已保存待同步验证" }
+          : {}),
+      });
     }
 
     if (path === "/api/sync-runs" && method === "GET") {

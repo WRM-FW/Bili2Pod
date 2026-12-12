@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  audioR2Key,
+  capacityAllows,
+  isPlaceholderTitle,
+  validateEpisodeInput,
+  validateReport,
+} from "../src/ingest.ts";
+
+const GB = 1024 * 1024 * 1024;
+
+test("ingest 节目校验：合法条目归一化", () => {
+  const r = validateEpisodeInput({
+    bvid: "BV18eyUzJEHm", cid: 123, aid: 456, title: "t",
+    description: "d", cover: "https://i0.hdslb.com/x.jpg",
+    pubdate: 1700000000, duration: 127,
+  });
+  assert.equal(r.ok, true);
+  if (r.ok) {
+    assert.equal(r.value.bvid, "BV18eyUzJEHm");
+    assert.equal(r.value.cid, 123);
+    assert.equal(r.value.aid, 456);
+  }
+});
+
+test("ingest 节目校验：非法 bvid/cid 拒绝，缺字段给默认值", () => {
+  assert.equal(validateEpisodeInput({ bvid: "bad", cid: 1 }).ok, false);
+  assert.equal(validateEpisodeInput({ bvid: "BV18eyUzJEHm", cid: 0 }).ok, false);
+  assert.equal(validateEpisodeInput({ bvid: "BV18eyUzJEHm", cid: 1.5 }).ok, false);
+  assert.equal(validateEpisodeInput(null).ok, false);
+  const minimal = validateEpisodeInput({ bvid: "BV18eyUzJEHm", cid: "9" });
+  assert.equal(minimal.ok, true);
+  if (minimal.ok) {
+    assert.equal(minimal.value.title, "");
+    assert.equal(minimal.value.aid, null);
+    assert.equal(minimal.value.pubdate, 0);
+  }
+});
+
+test("ingest 容量守卫：8GB 上限、替换扣除旧副本", () => {
+  assert.equal(capacityAllows(0, 100), true);
+  assert.equal(capacityAllows(8 * GB - 100, 100), true); // 恰好到上限
+  assert.equal(capacityAllows(8 * GB - 100, 101), false);
+  assert.equal(capacityAllows(8 * GB, 1), false);
+  // 重传同集：旧副本 200 扣除后可容纳 200
+  assert.equal(capacityAllows(8 * GB, 200, 200), true);
+  assert.equal(capacityAllows(8 * GB, 201, 200), false);
+});
+
+test("ingest R2 key 与占位标题判定", () => {
+  assert.equal(audioR2Key("BV18eyUzJEHm", 123), "audio/BV18eyUzJEHm-123.m4a");
+  assert.equal(isPlaceholderTitle("UP 2"), true);
+  assert.equal(isPlaceholderTitle("收藏夹 12345"), true);
+  assert.equal(isPlaceholderTitle(""), true);
+  assert.equal(isPlaceholderTitle("某UP主"), false);
+  assert.equal(isPlaceholderTitle("稍后再看"), false);
+});
+
+test("ingest report 校验：过滤非法源条目", () => {
+  const r = validateReport({
+    startedAt: 100, finishedAt: 200, trigger: "github-actions",
+    sources: [
+      { sourceId: "a", ok: true },
+      { sourceId: "b", ok: false, error: "412" },
+      { ok: true },
+      "junk",
+      { sourceId: "c", ok: "yes" },
+    ],
+  });
+  assert.ok(r);
+  assert.equal(r.startedAt, 100);
+  assert.equal(r.sources.length, 2);
+  assert.equal(validateReport(null), null);
+  assert.equal(validateReport("x"), null);
+  const empty = validateReport({});
+  assert.ok(empty);
+  assert.deepEqual(empty.sources, []);
+  assert.equal(empty.trigger, "actions");
+});
