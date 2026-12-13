@@ -1,0 +1,19 @@
+name = "bili2pod-mcp"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# 独立 MCP Worker：Streamable HTTP endpoint /mcp，内部转发生产 Admin API。
+# Secrets（wrangler secret put / 部署时注入，不入 Git）：
+#   MCP_TOKEN   客户端 Bearer 鉴权（独立强随机）
+#   ADMIN_TOKEN Bili2Pod Admin API 令牌（仅本 Worker 内部转发）
+[vars]
+API_BASE = "https://bili2pod.cc.cd"
+
+# 自定义域名 mcp.bili2pod.cc.cd（zone 已在同一 Cloudflare 账号）
+routes = [
+  { pattern = "mcp.bili2pod.cc.cd", custom_domain = true },
+]
+
+[observability]
+enabled = true

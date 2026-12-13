@@ -174,6 +174,25 @@ Cookie 和 token 只放在 Secrets 中，不要提交到仓库，也不要出现
 - 音频和元数据保存在自己的 Cloudflare 账户中，RSS 带防目录收录标记，不会被播客目录主动收录；但知道地址的人仍可直接访问，这不是访问控制之外的额外保护。
 - 请勿把真实域名、token、RSS 地址、Cookie、邮箱或账户 ID 写进公开仓库的 README、Issue 或截图中。
 
+## MCP Server（可选）
+
+`mcp/` 是独立部署的云端 MCP Server（单独一个 Worker，原 Bili2Pod Worker 不动），让支持远程 MCP 的 AI 客户端（包括手机端）在没有电脑时也能控制 Bili2Pod。它内部通过 HTTPS 转发 Admin API，`ADMIN_TOKEN` 只存放在该 Worker 的 Secret 中；客户端用独立的 `MCP_TOKEN` 以 Bearer 方式鉴权。
+
+工具分级：只读（统计、源列表、每集占用、同步记录、Cookie/GitHub Token 状态、收藏夹列表、取 RSS 链接，源列表中 RSS 私链脱敏）；普通写（加源——不自动同步、改保留集数、暂停/恢复、手动同步——10 分钟冷却）。删源、换 RSS Token、立即清理不暴露；写 Cookie、写 GitHub Token、ingest 接口永不暴露。
+
+部署：`cd mcp && wrangler deploy`，再 `wrangler secret put MCP_TOKEN` 与 `wrangler secret put ADMIN_TOKEN`，并给该 Worker 绑定自己的子域名。客户端配置示例（把域名和 token 换成自己的）：
+
+```json
+{
+  "mcpServers": {
+    "bili2pod": {
+      "url": "https://mcp.podcast.example.com/mcp",
+      "headers": { "Authorization": "Bearer <MCP_TOKEN>" }
+    }
+  }
+}
+```
+
 ## 故障排查
 
 - **同步失败 / 工作流报错**：先看 GitHub Actions 运行日志和后台订阅源上的错误信息。B 站风控类错误（如 -352、-799、412）通常稍后手动重试即可；Cookie 失效则更新 `BILI_COOKIE` 后重跑。一源失败不影响其他源，失败不会清空已有数据。
