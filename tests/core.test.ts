@@ -158,7 +158,7 @@ test("RSS 生成：guid 稳定、enclosure 真实大小、itunes:block", () => {
   assert.match(xml, /<itunes:episodeType>full<\/itunes:episodeType>/);
   assert.match(xml, /<description>简介\n\n原视频：https:\/\/www\.bilibili\.com\/video\/BV18eyUzJEHm<\/description>/);
   assert.match(xml, /<itunes:summary>简介\n\n原视频：https:\/\/www\.bilibili\.com\/video\/BV18eyUzJEHm<\/itunes:summary>/);
-  assert.match(xml, /bili2pod-rss-v14/);
+  assert.match(xml, /bili2pod-rss-v15/);
   assert.doesNotMatch(xml, /\/cover\//);
 });
 
@@ -210,6 +210,8 @@ test("RSS pubDate：稍后再看用加入时间，UP 用发布时间", () => {
   };
   const wl = buildRssXml(base, [ep], "https://example.com", "tok");
   assert.match(wl, /<pubDate>Tue, 14 Nov 2023 23:13:20 GMT<\/pubDate>/);
+  assert.match(wl, /podcast-cover\.jpg\?v=5/);
+  assert.doesNotMatch(wl, /watchlater-(logo|cover)/);
   const up = buildRssXml({ ...base, type: "up" }, [ep], "https://example.com", "tok");
   assert.match(up, /<pubDate>Tue, 14 Nov 2023 22:13:20 GMT<\/pubDate>/);
 });

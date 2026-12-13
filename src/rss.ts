@@ -76,10 +76,8 @@ export function buildRssXml(
   token: string,
   ownerEmail = "owner@example.com",
 ): string {
-  // 稍后再看用专属声波图标（1400x1400）；其余源优先源封面（UP 头像），无封面用默认图。
-  const cover = source.type === "watchlater"
-    ? `${origin}/watchlater-cover.jpg?v=1`
-    : source.cover ? proxiedImageUrl(origin, source.cover) : `${origin}/podcast-cover.jpg?v=5`;
+  // 优先源封面（UP 头像），无封面（含稍后再看）用原版默认图。
+  const cover = source.cover ? proxiedImageUrl(origin, source.cover) : `${origin}/podcast-cover.jpg?v=5`;
   const rssUrl = `${origin}/rss/${source.id}/${token}.xml`;
   const title = source.title || "Bili2Pod";
   const summary = `${title} - Bili2Pod 私人播客`;
@@ -106,7 +104,7 @@ export function buildRssXml(
     .join("\n");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<!-- bili2pod-rss-v14 -->
+<!-- bili2pod-rss-v15 -->
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>${escapeXml(title)}</title>
@@ -180,7 +178,7 @@ export async function getRss(
     cached &&
     cached.origin === origin &&
     cached.token_version === source.token_version &&
-    cached.xml.includes("bili2pod-rss-v14")
+    cached.xml.includes("bili2pod-rss-v15")
   ) {
     return cached.xml;
   }
