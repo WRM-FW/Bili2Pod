@@ -1382,7 +1382,7 @@ function applyType(t) {
   } else if (t === 'fav') {
     $('#addInputLabel').textContent = '收藏夹 URL 或 media_id';
     input.placeholder = 'https://space.bilibili.com/2/favlist?fid=…';
-    $('#addHint').textContent = '收藏夹需要有效的 B 站 Cookie，且必须是账号自己的收藏夹。';
+    $('#addHint').textContent = '收藏夹需要有效的 B 站 Cookie。填收藏夹 URL 或 media_id，不是 UID；推荐直接拉取列表选择。';
   } else {
     $('#addHint').textContent = '无需填写：同步时读取账号的「稍后再看」列表。';
   }

@@ -16,6 +16,7 @@ import {
   isExpired,
   parseDurationString,
   parseRange,
+  parseFavInput,
   parseKeepLimit,
   parseUpInput,
   sourceEpisodeOrderBy,
@@ -102,6 +103,16 @@ test("UP 输入解析", () => {
   assert.equal(parseUpInput("12345"), "12345");
   assert.equal(parseUpInput("https://space.bilibili.com/67890/video"), "67890");
   assert.equal(parseUpInput("not-a-uid"), null);
+});
+
+test("收藏夹输入解析（media_id ≠ UID ≠ fid）", () => {
+  assert.equal(parseFavInput("465326483"), "465326483");
+  assert.equal(
+    parseFavInput("https://space.bilibili.com/431068283/favlist?fid=4653264"),
+    "465326483",
+  );
+  assert.equal(parseFavInput("https://www.bilibili.com/list/ml465326483?media_id=465326483"), "465326483");
+  assert.equal(parseFavInput("not-a-fav"), null);
 });
 
 test("视频条目归一化（多接口字段）", () => {

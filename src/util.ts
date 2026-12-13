@@ -185,6 +185,24 @@ export function parseUpInput(input: string): string | null {
 }
 
 /**
+ * 从收藏夹输入提取 media_id。注意 media_id ≠ UID，也 ≠ URL 里的 fid：
+ * media_id = fid * 100 + (mid % 100)（如 mid=431068283、fid=4653264
+ * → media_id=465326483）。误填 UID 会拉到别人同号的空收藏夹、0 集无报错。
+ */
+export function parseFavInput(input: string): string | null {
+  const trimmed = input.trim();
+  if (/^\d+$/.test(trimmed)) return trimmed;
+  const mediaId = /[?&]media_id=(\d+)/.exec(trimmed);
+  if (mediaId) return mediaId[1];
+  const fid = /[?&]fid=(\d+)/.exec(trimmed);
+  const mid = /space\.bilibili\.com\/(\d+)/.exec(trimmed);
+  if (fid && mid) {
+    return String(Number(fid[1]) * 100 + (Number(mid[1]) % 100));
+  }
+  return null;
+}
+
+/**
  * KV 缓存优先级（数字越小越先缓存）：收藏夹/稍后再看是用户主动留存内容，
  * 优先于 UP 源新节目占用有限的 1GB KV 空间。
  */

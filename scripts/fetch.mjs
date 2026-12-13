@@ -512,6 +512,12 @@ async function syncSource(bili, ingest, source, budget) {
   }
   result.found = items.length;
   log(`源 ${source.type} 列表 ${items.length} 个视频`);
+  if (source.type === "fav" && items.length === 0) {
+    // 误填 UID 当 media_id 时接口返回别人同号空收藏夹、code=0 无报错，
+    // 必须显式警告，否则用户只看到 0 集不知原因。
+    result.error = "收藏夹为空或 media_id 不正确（注意不是 UID），请核对收藏夹 ID";
+    log(`  警告：${result.error}`);
+  }
 
   // 已知节目按 bvid 分组：全部已落盘的视频整段跳过，避免重复展开/下载
   const knownByBvid = new Map();

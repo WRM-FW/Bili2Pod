@@ -19,6 +19,7 @@ import { storageMode } from "./types.ts";
 import {
   deriveToken,
   nowSeconds,
+  parseFavInput,
   parseKeepLimit,
   parseUpInput,
   randomId,
@@ -217,10 +218,11 @@ export async function handleApi(
           title = title || `UP ${uid}`;
         }
       } else if (type === "fav") {
-        externalId = (body.input ?? "").trim();
-        if (!/^\d+$/.test(externalId)) {
-          return json({ error: "收藏夹 ID 必须是数字，可先在后台拉取收藏夹列表" }, 400);
+        const mediaId = parseFavInput(body.input ?? "");
+        if (!mediaId) {
+          return json({ error: "无法识别收藏夹：请拉取列表选择，或填收藏夹 URL / media_id（不是 UID）" }, 400);
         }
+        externalId = mediaId;
         title = title || `收藏夹 ${externalId}`;
       } else {
         externalId = "watchlater";
