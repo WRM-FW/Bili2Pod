@@ -2,523 +2,1576 @@
 <html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#eef1f6">
 <title>Bili2Pod — B 站私人播客</title>
 <link rel="icon" type="image/jpeg" href="/favicon.jpg?v=3">
 <link rel="apple-touch-icon" href="/apple-touch-icon.jpg?v=3">
 <style>
-:root{color-scheme:light;--bg:#e9edf4;--text:#0a1020;--muted:#5b6a80;--faint:#8290a5;--accent:#0a7cff;--accent2:#59c8ff;--accent-deep:#0a5bd1;--brand:#fb7299;--brand2:#ff9d6c;--glass:rgba(255,255,255,.44);--glass2:rgba(255,255,255,.60);--rim:rgba(255,255,255,.85);--rim-soft:rgba(255,255,255,.32);--well:rgba(14,28,52,.055);--well2:rgba(14,28,52,.09);--line:rgba(14,28,52,.09);--shadow:0 30px 70px -34px rgba(9,28,58,.48),0 10px 24px -16px rgba(9,28,58,.22);--shadow-sm:0 12px 28px -18px rgba(9,28,58,.45);--ok:#0a8f5e;--ok-soft:rgba(16,185,129,.15);--warn:#a46200;--warn-soft:rgba(245,158,11,.17);--err:#cf2b1e;--err-soft:rgba(239,68,68,.14);--hero:#0d1830;--hero-text:#f1f5ff;--hero-muted:#9db1cc;--font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","PingFang SC","Helvetica Neue",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,monospace}
-html[data-theme="dark"]{color-scheme:dark;--bg:#04060c;--text:#f1f5ff;--muted:#9aa7bf;--faint:#6f7d95;--accent:#3f9dff;--accent2:#7bdcff;--accent-deep:#1d6fe0;--glass:rgba(24,33,51,.46);--glass2:rgba(31,42,63,.62);--rim:rgba(255,255,255,.42);--rim-soft:rgba(255,255,255,.10);--well:rgba(255,255,255,.052);--well2:rgba(255,255,255,.09);--line:rgba(255,255,255,.10);--shadow:0 34px 80px -34px rgba(0,0,0,.9),0 12px 30px -18px rgba(0,0,0,.7);--shadow-sm:0 14px 30px -18px rgba(0,0,0,.8);--ok:#35d399;--ok-soft:rgba(52,211,153,.15);--warn:#f5b350;--warn-soft:rgba(245,158,11,.15);--err:#ff7b6e;--err-soft:rgba(248,113,113,.15);--hero:rgba(16,26,46,.72);--hero-muted:#8fa3c2}
-*{box-sizing:border-box;margin:0}
+/* ───────────────────────── tokens ───────────────────────── */
+*{box-sizing:border-box}
+:root{
+  color-scheme:light;
+  --bg:#e9edf4;
+  --text:#0a1020;
+  --muted:#5b6a80;
+  --faint:#8290a5;
+  --accent:#0a7cff;
+  --accent-2:#59c8ff;
+  --accent-deep:#0a5bd1;
+  --brand:#fb7299;
+  --brand-2:#ff9d6c;
+  --glass-bg:rgba(255,255,255,.42);
+  --glass-bg-2:rgba(255,255,255,.58);
+  --glass-bg-3:rgba(255,255,255,.30);
+  --rim:rgba(255,255,255,.85);
+  --rim-soft:rgba(255,255,255,.30);
+  --well:rgba(14,28,52,.055);
+  --well-2:rgba(14,28,52,.085);
+  --line:rgba(14,28,52,.09);
+  --shadow:0 30px 70px -34px rgba(9,28,58,.48), 0 10px 24px -16px rgba(9,28,58,.22);
+  --shadow-sm:0 12px 28px -18px rgba(9,28,58,.45);
+  --ok:#0a8f5e;--ok-bg:rgba(16,185,129,.15);
+  --warn:#a46200;--warn-bg:rgba(245,158,11,.17);
+  --err:#cf2b1e;--err-bg:rgba(239,68,68,.14);
+  --blur:26px;--sat:180%;
+  --r-card:30px;--r-ctl:999px;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","PingFang SC","Helvetica Neue",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,monospace;
+}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--text);font-family:var(--font);
+  font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;overflow-x:hidden;
+  padding-bottom:env(safe-area-inset-bottom);
+}
 [hidden]{display:none!important}
-body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow-x:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:inherit}
 ::selection{background:rgba(10,124,255,.25)}
-.wallpaper{position:fixed;inset:0;z-index:-1;overflow:hidden;background:radial-gradient(120% 90% at 50% -10%,#f7f9ff 0%,transparent 60%),var(--bg)}
-html[data-theme="dark"] .wallpaper{background:radial-gradient(120% 90% at 50% -10%,#0d1830 0%,transparent 60%),var(--bg)}
-.wallpaper i{position:absolute;border-radius:50%;filter:blur(70px);opacity:.55}
-.wallpaper i:nth-child(1){width:520px;height:520px;left:-140px;top:-180px;background:#9fd0ff}
-.wallpaper i:nth-child(2){width:460px;height:460px;right:-120px;top:6%;background:#ffc2d4}
-.wallpaper i:nth-child(3){width:560px;height:560px;left:32%;bottom:-320px;background:#ffd9b8}
-html[data-theme="dark"] .wallpaper i{opacity:.28}
-main{max-width:1140px;margin:auto;padding:30px 24px 64px}
-.glass,.tile,.badge,.btn,button,select,input,textarea{backdrop-filter:blur(26px) saturate(180%);-webkit-backdrop-filter:blur(26px) saturate(180%)}
-.top{display:flex;align-items:center;gap:14px;margin-bottom:22px}
-.logo{width:46px;height:46px;border-radius:15px;object-fit:cover;flex:none;box-shadow:var(--shadow-sm),inset 0 1px 0 var(--rim-soft)}
-.top b{font-size:20px;letter-spacing:-.01em}.top small{display:block;color:var(--muted);font-size:12.5px}
-.sp{flex:1}
-.badge{font-size:12px;padding:6px 13px;border-radius:999px;background:var(--glass);border:1px solid var(--rim-soft);box-shadow:inset 0 1px 0 var(--rim),var(--shadow-sm);color:var(--muted);white-space:nowrap}
-.badge b{color:var(--ok)}
-.btn,button{font:inherit;border:1px solid var(--rim-soft);background:var(--glass2);color:var(--text);border-radius:999px;padding:10px 18px;cursor:pointer;font-size:14px;white-space:nowrap;box-shadow:inset 0 1px 0 var(--rim),var(--shadow-sm);transition:transform .15s,background .15s}
-button:hover{background:var(--glass);transform:translateY(-1px)}
-button:active{transform:scale(.98)}
-button.dark,button.primary{background:linear-gradient(135deg,var(--accent),var(--accent-deep));color:#fff;border-color:transparent;font-weight:650;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 12px 26px -12px rgba(10,124,255,.65)}
-button.small{padding:7px 13px;font-size:13px}
-button.danger{color:var(--err)}
-button:disabled{opacity:.55;cursor:default}
-.bento{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:minmax(118px,auto);gap:16px}
-.tile{background:var(--glass);border:1px solid var(--rim-soft);border-radius:30px;padding:24px;min-width:0;box-shadow:inset 0 1px 0 var(--rim),var(--shadow)}
-.hero{grid-column:span 2;grid-row:span 2;background:linear-gradient(150deg,rgba(29,52,96,.92),var(--hero));color:var(--hero-text);display:flex;flex-direction:column}
-html[data-theme="dark"] .hero{background:linear-gradient(150deg,rgba(31,52,96,.75),var(--hero))}
-.hero small{color:var(--hero-muted);letter-spacing:.14em;font-size:12px}
-.hero .big{font-size:88px;font-weight:800;letter-spacing:-.04em;line-height:1;margin:14px 0 4px}
-.hero .big span{font-size:26px;color:var(--hero-muted);font-weight:600}
-.hero p{color:var(--hero-muted);font-size:14px}
-.meter{height:8px;background:rgba(255,255,255,.14);border-radius:99px;margin-top:auto;overflow:hidden}
-.meter i{display:block;height:100%;background:linear-gradient(90deg,var(--accent2),var(--brand));border-radius:99px}
-.hero .cap{display:flex;justify-content:space-between;font-size:12px;color:var(--hero-muted);margin-top:10px}
-.stat small{color:var(--muted)}.stat b{display:block;font-size:46px;letter-spacing:-.03em;margin-top:8px;line-height:1.1}
-.stat span{font-size:13px;color:var(--muted)}
-.sync-tile{display:flex;flex-direction:column;justify-content:space-between;gap:12px}
-.sync-tile b{font-size:21px;line-height:1.35}.sync-tile p{font-size:13px;color:var(--muted);margin-top:8px}
-.src{grid-column:span 4;display:grid;grid-template-columns:minmax(190px,.95fr) minmax(270px,1.25fr) minmax(370px,1.9fr);gap:8px 22px;align-items:center;padding:18px 22px;border-radius:26px}
-.src .head,.src .mid,.src .right{min-width:0}
-.src .ep-wrap{grid-column:1/-1;margin-top:6px}
-.src .row{gap:6px;flex-wrap:nowrap}
-.src .row button.small{padding:6px 10px}
-.src .row select{padding:6px 8px;min-width:104px}
-.src .row>span{white-space:nowrap}
-.head{display:flex;gap:12px;align-items:center}
-.av{width:46px;height:46px;border-radius:15px;object-fit:cover;flex:0 0 46px;background:var(--well2);box-shadow:inset 0 1px 0 var(--rim-soft)}
-.head h3{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.head small{color:var(--muted);display:block;margin-top:2px;font-size:12.5px;word-break:break-all}
-.pill{margin-left:auto;background:var(--well);border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:12px;white-space:nowrap;color:var(--muted)}
-.pill.on{color:var(--ok);background:var(--ok-soft);border-color:transparent}
-.pill.off{color:var(--warn);background:var(--warn-soft);border-color:transparent}
-.figures{display:flex;align-items:baseline;gap:20px;flex-wrap:nowrap}
-.figures div b{font-size:23px;white-space:nowrap;letter-spacing:-.02em}
-.figures div small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
-.share{display:flex;align-items:center;gap:10px;margin-top:9px;font-size:12px;color:var(--muted)}
-.share .bar{flex:1;height:6px;border-radius:99px;background:var(--well2);overflow:hidden}
-.share .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2))}
-.rss{display:flex;gap:8px}
-.rss input{flex:1;min-width:0;font-family:var(--mono)}
-.row{display:flex;gap:7px;align-items:center;margin-top:10px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
-.row .grow{flex:1}
-select,input,textarea{font:inherit;color:var(--text);background:var(--well);border:1px solid var(--line);outline:none;min-width:0;box-shadow:inset 0 1px 2px rgba(9,28,58,.05)}
-select:focus,input:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(10,124,255,.18)}
-select{border-radius:999px;padding:8px 12px;font-size:13px}
-input{border-radius:999px;padding:8px 14px;font-size:12.5px}
-input[type=number]{width:84px;padding:8px 12px}
-.ep-wrap{margin-top:16px;border-top:1px solid var(--line);padding-top:13px}
-table{width:100%;border-collapse:collapse;font-size:13px}
-td,th{padding:8px 2px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
-.r{text-align:right;white-space:nowrap}
-.ep-title{font-weight:550}.ep-sub{display:block;color:var(--muted);font-size:11.5px;font-weight:400;font-family:var(--mono)}
-.st{font-size:11.5px;padding:2px 8px;border-radius:999px;white-space:nowrap}
-.st.ready{color:var(--ok);background:var(--ok-soft)}
-.st.pending,.st.downloading{color:var(--warn);background:var(--warn-soft)}
-.st.failed,.st.expired{color:var(--err);background:var(--err-soft)}
-.ep-foot{padding:9px 2px;font-size:12.5px;color:var(--muted)}
-.add{grid-column:span 2}.set{grid-column:span 2}
-.add h3,.set h3{font-size:17px;margin-bottom:16px}
-.form{display:grid;grid-template-columns:130px 1fr;gap:10px}
-.form input,.form select{width:100%;border-radius:16px;padding:12px;font-size:14px}
-.form .full{grid-column:1/-1}
-.note{font-size:12.5px;color:var(--muted);margin-top:10px}
-.setrow{padding:14px 0;border-bottom:1px solid var(--line)}
-.setrow:last-child{border:0;padding-bottom:0}
-.setrow b{font-size:15px}.setrow small{display:block;color:var(--muted);margin-top:3px;font-size:12.5px}
-.setrow textarea{width:100%;border-radius:16px;padding:11px;margin-top:10px;resize:vertical}
-.setrow .row{margin-top:10px}
-.setrow input[type=password]{flex:1;padding:10px 15px}
-.login{grid-column:span 4}
-.login .row{margin-top:0}
-.login input{flex:1;padding:12px 16px;font-size:14px}
-.muted{color:var(--muted);font-size:13px}.err{color:var(--err)}.ok{color:var(--ok)}
-#syncMsg{margin:14px 2px 0;min-height:20px}
-footer{margin-top:36px;color:var(--muted);font-size:13px;display:flex;gap:14px;flex-wrap:wrap}
+
+/* ───────────────────────── wallpaper ───────────────────────── */
+.wallpaper{position:fixed;inset:0;z-index:-2;overflow:hidden;background:
+  radial-gradient(120% 90% at 50% -10%,#f7f9ff 0%,transparent 60%),var(--bg)}
+.orb{position:absolute;border-radius:50%;filter:blur(64px);opacity:.66;will-change:transform;
+  animation:drift 30s cubic-bezier(.45,.05,.55,.95) infinite alternate}
+.orb.a{width:48vw;height:48vw;min-width:380px;min-height:380px;left:-8vw;top:-10vh;
+  background:radial-gradient(circle at 35% 35%,#8fc4ff,#4d8dff 55%,transparent 72%)}
+.orb.b{width:42vw;height:42vw;min-width:340px;min-height:340px;right:-10vw;top:-6vh;
+  background:radial-gradient(circle at 60% 40%,#ffc4dc,#fb7299 55%,transparent 74%);animation-duration:36s;animation-delay:-6s}
+.orb.c{width:46vw;height:46vw;min-width:360px;min-height:360px;right:2vw;bottom:-18vh;
+  background:radial-gradient(circle at 50% 50%,#a5f0ea,#5ecbc4 55%,transparent 74%);animation-duration:42s;animation-delay:-14s}
+.orb.d{width:36vw;height:36vw;min-width:300px;min-height:300px;left:8vw;bottom:-14vh;
+  background:radial-gradient(circle at 50% 50%,#ffe0b0,#ff9d6c 60%,transparent 76%);animation-duration:34s;animation-delay:-3s}
+@keyframes drift{
+  0%{transform:translate3d(0,0,0) scale(1)}
+  50%{transform:translate3d(4vw,5vh,0) scale(1.12)}
+  100%{transform:translate3d(-3vw,-4vh,0) scale(.94)}
+}
+.grain{position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.05;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E")}
+@media(prefers-reduced-motion:reduce){.orb{animation:none}}
+
+/* ───────────────────────── glass ───────────────────────── */
+.glass{
+  position:relative;isolation:isolate;border-radius:var(--r-card);
+  background:linear-gradient(158deg,var(--glass-bg-2),var(--glass-bg));
+  -webkit-backdrop-filter:blur(var(--blur)) saturate(var(--sat));
+  backdrop-filter:blur(var(--blur)) saturate(var(--sat));
+  box-shadow:var(--shadow), inset 0 1px 0 rgba(255,255,255,.55), inset 0 -1px 1px rgba(255,255,255,.08);
+  border-radius:var(--r-card);
+}
+/* specular rim: bright on the lit edge, fading around */
+.glass::before{
+  content:"";position:absolute;inset:0;border-radius:inherit;padding:1.25px;pointer-events:none;
+  background:linear-gradient(155deg,var(--rim),var(--rim-soft) 26%,rgba(255,255,255,0) 48%,var(--rim-soft) 74%,var(--rim));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  mask-composite:exclude;opacity:.9;
+}
+/* moving sheen — reads as light sliding across the glass */
+.glass::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(120px 90px at var(--mx,22%) var(--my,0%),rgba(255,255,255,.34),transparent 70%),
+    linear-gradient(180deg,rgba(255,255,255,.22),rgba(255,255,255,0) 30%);
+  opacity:.9;transition:background .25s ease;
+}
+.glass>*{position:relative;z-index:1}
+
+*:focus-visible{outline:2px solid rgba(10,124,255,.55);outline-offset:2px}
+
+/* ───────────────────────── shell ───────────────────────── */
+.app{max-width:1180px;margin:0 auto;padding:16px 18px 130px}
+.topbar{
+  position:sticky;top:calc(10px + env(safe-area-inset-top));z-index:60;
+  display:flex;align-items:center;gap:14px;padding:9px 12px 9px 14px;
+  border-radius:26px;--blur:30px;
+}
+.brand{display:flex;align-items:center;gap:11px;min-width:0}
+.mark{width:38px;height:38px;border-radius:12px;flex:none;
+  box-shadow:0 8px 20px -10px rgba(251,114,153,.9),inset 0 1px 0 rgba(255,255,255,.6)}
+.brand h1{font-size:16.5px;margin:0;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+.brand p{margin:1px 0 0;font-size:11.5px;color:var(--muted);letter-spacing:.01em}
+.spacer{flex:1}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:999px;
+  font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap;
+  background:var(--well);border:1px solid transparent;letter-spacing:.01em;
+}
+.chip .dot{width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px var(--ok-bg)}
+.chip.live{color:var(--ok);background:var(--ok-bg)}
+.chip.solid{background:var(--glass-bg-2);border-color:var(--rim-soft)}
+
+/* ───────────────────────── controls ───────────────────────── */
+.btn{
+  position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  height:42px;padding:0 18px;border-radius:999px;border:1px solid transparent;cursor:pointer;
+  font-size:14px;font-weight:590;letter-spacing:-.005em;color:var(--text);white-space:nowrap;
+  background:linear-gradient(160deg,rgba(255,255,255,.62),rgba(255,255,255,.34));
+  -webkit-backdrop-filter:blur(18px) saturate(170%);backdrop-filter:blur(18px) saturate(170%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.75),inset 0 -1px 1px rgba(255,255,255,.16),
+    0 10px 22px -16px rgba(9,28,58,.7);
+  transition:transform .28s cubic-bezier(.2,1.5,.4,1),box-shadow .22s,background .22s,opacity .2s;
+  -webkit-tap-highlight-color:transparent;user-select:none;
+}
+.btn::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(160deg,rgba(255,255,255,.5),transparent 45%);
+  -webkit-mask:linear-gradient(#000,#000) content-box,linear-gradient(#000,#000);
+  -webkit-mask-composite:xor;mask-composite:exclude;padding:1px;opacity:.5}
+.btn:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 16px 30px -18px rgba(9,28,58,.7)}
+.btn:active,.btn.press{transform:scale(.955)}
+.btn:disabled{opacity:.45;cursor:default;transform:none}
+.btn:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(10,124,255,.45),inset 0 1px 0 rgba(255,255,255,.8)}
+.btn.sm{height:34px;padding:0 13px;font-size:12.5px;font-weight:600}
+.btn.md{height:38px;padding:0 15px;font-size:13px}
+.btn.icon{width:42px;padding:0}
+.btn.icon.md{width:38px}
+.btn.icon.sm{width:34px}
+.btn.primary{
+  color:#fff;border-color:transparent;
+  background:linear-gradient(160deg,#39a4ff,var(--accent) 46%,var(--accent-deep));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -2px 6px rgba(0,30,80,.25),
+    0 14px 30px -14px rgba(10,124,255,.85);
+  text-shadow:0 1px 0 rgba(0,20,60,.18);
+}
+.btn.primary:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 18px 36px -16px rgba(10,124,255,.95)}
+.btn.ghost{background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.btn.ghost::after{display:none}
+.btn.danger{color:var(--err)}
+.btn.danger:hover{background:var(--err-bg)}
+.ic{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round}
+.ic.sm{width:15px;height:15px}
+.ic.lg{width:22px;height:22px}
+.btn .ic{opacity:.9}
+
+/* inputs */
+.field{
+  width:100%;height:46px;border-radius:14px;border:1px solid var(--line);outline:none;
+  background:var(--well);padding:0 15px;font-size:14px;color:var(--text);
+  transition:box-shadow .2s,border-color .2s,background .2s;
+  -webkit-appearance:none;appearance:none;
+}
+.field::placeholder{color:var(--faint)}
+.field:focus{border-color:rgba(10,124,255,.55);background:var(--glass-bg-2);
+  box-shadow:0 0 0 3.5px rgba(10,124,255,.16)}
+.field.mono{font-family:var(--mono);font-size:12.5px;letter-spacing:-.01em}
+textarea.field{height:auto;padding:12px 15px;line-height:1.5;resize:vertical;min-height:70px}
+select.field{
+  padding-right:34px;cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235b6a80' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 13px center;
+}
+input[type=number].field{width:86px;padding:0 12px;text-align:center}
+input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+
+/* segmented control with sliding lens */
+.seg{
+  position:relative;display:inline-flex;align-items:center;padding:4px;border-radius:999px;
+  background:var(--well);border:1px solid var(--rim-soft);isolation:isolate;
+  box-shadow:inset 0 1px 3px rgba(10,25,50,.08);
+}
+.seg-lens{
+  position:absolute;top:4px;left:4px;height:calc(100% - 8px);border-radius:999px;z-index:0;
+  background:linear-gradient(165deg,rgba(255,255,255,.92),rgba(255,255,255,.62));
+  box-shadow:0 6px 14px -8px rgba(9,28,58,.5),inset 0 1px 0 rgba(255,255,255,.95);
+  transition:transform .42s cubic-bezier(.32,1.3,.36,1),width .42s cubic-bezier(.32,1.3,.36,1);
+  pointer-events:none;
+}
+.seg button{
+  position:relative;z-index:1;height:34px;padding:0 16px;border:0;background:none;cursor:pointer;
+  border-radius:999px;font-size:13px;font-weight:600;color:var(--muted);
+  transition:color .22s;white-space:nowrap;-webkit-tap-highlight-color:transparent;
+}
+.seg button[aria-selected="true"]{color:var(--text)}
+.seg button:focus-visible{outline:2px solid rgba(10,124,255,.6);outline-offset:-2px}
+.seg.tiny{padding:3px}
+.seg.tiny button{height:28px;padding:0 10px;font-size:11.5px}
+.seg.tiny .seg-lens{top:3px;left:3px;height:calc(100% - 6px)}
+
+.btn.loading .ic{animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* misc */
+.muted{color:var(--muted)}
+.faint{color:var(--faint)}
+.err{color:var(--err)}
+.ok{color:var(--ok)}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.row{display:flex;align-items:center;gap:10px}
+.wrap{flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+.tnum{font-variant-numeric:tabular-nums}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ───────────────────────── views ───────────────────────── */
+.views{margin-top:16px}
+.view{animation:viewIn .5s cubic-bezier(.22,1,.28,1) both}
+@keyframes viewIn{from{opacity:0;transform:translateY(10px) scale(.995)}to{opacity:1;transform:none}}
+.sec-head{display:flex;align-items:flex-end;gap:12px;margin:22px 4px 12px}
+.sec-head h2{font-size:13px;text-transform:uppercase;letter-spacing:.13em;color:var(--faint);margin:0;font-weight:680}
+.sec-head .rule{flex:1;height:1px;background:linear-gradient(90deg,var(--line),transparent)}
+.sec-head .aside{font-size:12.5px;color:var(--faint)}
+
+/* hero */
+.overview{display:grid;grid-template-columns:1.55fr 1fr;gap:14px;align-items:stretch}
+.hero{padding:26px 28px;display:flex;flex-direction:column;gap:6px;overflow:hidden;min-height:300px}
+.hero .eyebrow{font-size:11px;letter-spacing:.16em;font-weight:700;color:var(--faint);display:flex;align-items:center;gap:8px}
+.hero .big{font-size:clamp(58px,8.4vw,92px);font-weight:800;letter-spacing:-.055em;line-height:.98;margin:14px 0 2px;
+  background:linear-gradient(160deg,var(--text) 20%,color-mix(in srgb,var(--text) 62%,var(--accent)) 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.hero .big span{font-size:.3em;font-weight:700;letter-spacing:-.02em;
+  -webkit-text-fill-color:var(--muted);margin-left:4px}
+.hero .sub{color:var(--muted);font-size:13.5px;margin:0}
+.meter{position:relative;height:12px;border-radius:99px;margin-top:22px;overflow:hidden;
+  background:var(--well-2);box-shadow:inset 0 1px 2px rgba(9,28,58,.14)}
+.meter i{display:block;height:100%;border-radius:99px;min-width:10px;position:relative;
+  background:linear-gradient(90deg,#5ac8ff,#0a7cff 60%,#7a5cff);
+  box-shadow:0 0 18px rgba(10,124,255,.55),inset 0 1px 0 rgba(255,255,255,.5);
+  transition:width .8s cubic-bezier(.22,1,.28,1)}
+.meter i::after{content:"";position:absolute;inset:0;border-radius:99px;
+  background:repeating-linear-gradient(110deg,rgba(255,255,255,.18) 0 6px,transparent 6px 14px);
+  animation:flow 2.4s linear infinite;opacity:.55}
+@keyframes flow{to{background-position:28px 0}}
+.meter-cap{display:flex;justify-content:space-between;margin-top:9px;font-size:11.5px;color:var(--faint);letter-spacing:.01em}
+.hero-foot{margin-top:auto;display:flex;gap:26px;padding-top:22px;border-top:1px solid var(--line);flex-wrap:wrap}
+.kv b{display:block;font-size:22px;font-weight:730;letter-spacing:-.03em;line-height:1.15}
+.kv small{font-size:11px;color:var(--faint);letter-spacing:.02em}
+.hero-side{display:grid;grid-template-rows:1fr 1fr;gap:14px}
+.tile{padding:20px 22px;display:flex;flex-direction:column;justify-content:space-between;gap:10px}
+.tile .label{font-size:11.5px;color:var(--faint);letter-spacing:.04em;font-weight:600}
+.tile .value{font-size:40px;font-weight:780;letter-spacing:-.04em;line-height:1}
+.tile .value small{font-size:14px;font-weight:600;color:var(--muted);letter-spacing:0}
+.tile .hint{font-size:12px;color:var(--muted)}
+.tile-row{display:flex;gap:8px;flex-wrap:wrap}
+.sync-card{grid-column:1/-1;display:flex;align-items:center;gap:18px;padding:20px 22px;--blur:30px}
+.sync-orb{width:52px;height:52px;border-radius:18px;flex:none;display:grid;place-items:center;
+  background:linear-gradient(160deg,rgba(10,124,255,.22),rgba(90,200,255,.14));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 10px 24px -14px rgba(10,124,255,.6)}
+.sync-card h3{margin:0;font-size:15px;font-weight:680;letter-spacing:-.01em}
+.sync-card p{margin:3px 0 0;font-size:12.5px;color:var(--muted)}
+
+/* source cards */
+.list{display:grid;gap:14px}
+.src{padding:20px;overflow:hidden}
+.src-head{display:flex;gap:14px;align-items:center;min-width:0}
+.cover{width:58px;height:58px;border-radius:17px;flex:none;object-fit:cover;background:var(--well-2);
+  box-shadow:0 10px 22px -14px rgba(9,28,58,.75),inset 0 0 0 1px rgba(255,255,255,.35)}
+.src-title{min-width:0;flex:1}
+.src-title h3{margin:0;font-size:16.5px;font-weight:690;letter-spacing:-.015em;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.src-meta{display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap;font-size:11.5px;color:var(--faint)}
+.tag{display:inline-flex;align-items:center;gap:4px;height:21px;padding:0 8px;border-radius:6px;
+  font-size:10.5px;font-weight:650;letter-spacing:.01em;background:var(--well);color:var(--muted)}
+.tag.up{color:#0a6ed1;background:rgba(10,124,255,.12)}
+.tag.fav{color:#7a5cff;background:rgba(122,92,255,.13)}
+.tag.wl{color:#e0568f;background:rgba(251,114,153,.15)}
+.state{display:inline-flex;align-items:center;gap:6px;height:25px;padding:0 10px;border-radius:999px;
+  font-size:11px;font-weight:660;white-space:nowrap}
+.state .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+.state.on{color:var(--ok);background:var(--ok-bg)}
+.state.off{color:var(--warn);background:var(--warn-bg)}
+.state.err{color:var(--err);background:var(--err-bg)}
+
+.figures{display:flex;gap:26px;margin:16px 0 0;flex-wrap:wrap}
+.figures .kv b{font-size:19px}
+.share{margin-top:14px;display:flex;align-items:center;gap:10px;font-size:11px;color:var(--faint)}
+.share .bar{flex:1;height:5px;border-radius:99px;background:var(--well-2);overflow:hidden}
+.share .bar i{display:block;height:100%;border-radius:99px;
+  background:linear-gradient(90deg,#7fd0ff,#0a7cff);transition:width .6s}
+.share span{white-space:nowrap}
+
+.rssrow{display:flex;gap:8px;margin-top:14px;align-items:center}
+.rssbox{flex:1;min-width:0;display:flex;align-items:center;gap:9px;height:42px;padding:0 14px;
+  border-radius:999px;background:var(--well);border:1px solid var(--line)}
+.rssbox .ic{color:var(--faint)}
+.rssbox input{flex:1;min-width:0;border:0;background:none;outline:none;font-size:12px;
+  font-family:var(--mono);color:var(--muted);text-overflow:ellipsis}
+.rssbox input:focus{color:var(--text)}
+.src-actions{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}
+.src-actions .sep{width:1px;height:22px;background:var(--line);margin:0 2px}
+.keep{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.keep .num{height:34px;border-radius:10px;border:1px solid var(--line);background:var(--well);
+  padding:0 8px;width:66px;text-align:center;font-size:12px;outline:none}
+.keep .num:focus{border-color:rgba(10,124,255,.5)}
+
+.ep-toggle{display:flex;align-items:center;gap:8px;width:100%;margin-top:6px;padding:10px 2px 2px;
+  border:0;background:none;cursor:pointer;color:var(--muted);font-size:12px;font-weight:600;
+  border-top:1px solid var(--line)}
+.ep-toggle .ic{transition:transform .35s cubic-bezier(.22,1,.28,1)}
+.ep-toggle[aria-expanded="true"] .ic{transform:rotate(180deg)}
+.ep-body{margin-top:12px;background:var(--well);border-radius:20px;padding:6px 14px 4px;
+  border:1px solid var(--line);animation:viewIn .35s ease both}
+.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);
+  font-weight:700;padding:10px 8px;white-space:nowrap;border-bottom:1px solid var(--line)}
+td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+td.r,th.r{text-align:right;white-space:nowrap}
+td.idx{color:var(--faint);font-variant-numeric:tabular-nums;width:34px}
+.ep-name{font-weight:560;display:block;max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ep-sub{display:block;color:var(--faint);font-size:10.5px;margin-top:2px;font-weight:400}
+.badge{display:inline-flex;align-items:center;height:21px;padding:0 8px;border-radius:6px;
+  font-size:10.5px;font-weight:660;white-space:nowrap;background:var(--well-2);color:var(--muted)}
+.badge.ready{color:var(--ok);background:var(--ok-bg)}
+.badge.pending,.badge.downloading{color:var(--warn);background:var(--warn-bg)}
+.badge.failed,.badge.expired{color:var(--err);background:var(--err-bg)}
+.ep-foot{padding:11px 2px 10px;font-size:11.5px;color:var(--faint);display:flex;gap:6px;flex-wrap:wrap}
+
+/* empty */
+.empty{padding:44px 24px;text-align:center}
+.empty .ic{width:34px;height:34px;color:var(--faint);stroke-width:1.4}
+.empty h3{margin:12px 0 4px;font-size:16px}
+.empty p{margin:0 0 16px;font-size:13px;color:var(--muted)}
+
+/* settings */
+.panels{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.panel{padding:22px 24px}
+.panel h3{margin:0 0 4px;font-size:16px;letter-spacing:-.015em}
+.panel > p.desc{margin:0 0 16px;font-size:12.5px;color:var(--muted);line-height:1.55}
+.panel .foot{display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
+.statusline{display:flex;align-items:center;gap:9px;padding:11px 14px;border-radius:12px;
+  background:var(--well);font-size:12.5px;color:var(--muted);margin-bottom:14px;line-height:1.5}
+.statusline .ic{flex:none}
+.panel .divider{height:1px;background:var(--line);margin:18px 0}
+.mini-note{font-size:11.5px;color:var(--faint);line-height:1.6;margin-top:10px}
+
+/* login */
+.auth{min-height:100dvh;display:grid;place-items:center;padding:26px}
+.auth-card{width:min(440px,100%);padding:34px 30px 26px;border-radius:34px;--blur:34px;--r-card:34px;
+  animation:authIn .8s cubic-bezier(.22,1,.28,1) both}
+@keyframes authIn{from{opacity:0;transform:translateY(18px) scale(.97)}to{opacity:1;transform:none}}
+.auth-mark{width:66px;height:66px;border-radius:21px;margin-bottom:20px;
+  box-shadow:0 18px 40px -18px rgba(251,114,153,.9),inset 0 1px 0 rgba(255,255,255,.7)}
+.auth h1{margin:0;font-size:25px;letter-spacing:-.035em;font-weight:760}
+.auth .sub{margin:6px 0 26px;color:var(--muted);font-size:13.5px;line-height:1.6}
+.auth .label{display:block;font-size:11.5px;font-weight:650;color:var(--faint);margin:0 0 8px 4px;
+  letter-spacing:.03em}
+.auth .field{height:50px;border-radius:16px}
+.auth .btn{width:100%;height:50px;margin-top:14px;border-radius:16px;font-size:15px}
+.auth .msg{min-height:20px;font-size:12.5px;margin:12px 2px 0;color:var(--err)}
+.auth .foot{display:flex;justify-content:space-between;align-items:center;margin-top:18px;
+  gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--faint)}
+.linkbtn{border:0;background:none;color:var(--accent);font-size:12px;font-weight:600;cursor:pointer;
+  padding:4px 2px;border-radius:6px}
+.linkbtn:hover{text-decoration:underline}
+
+/* modal */
+.backdrop{position:fixed;inset:0;z-index:200;display:grid;place-items:center;padding:20px;
+  background:rgba(6,14,28,.42);animation:fade .28s ease both;
+  overflow-y:auto}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.modal{width:min(520px,100%);padding:24px 24px 20px;border-radius:30px;--r-card:30px;--blur:34px;
+  animation:modalIn .46s cubic-bezier(.2,1.3,.35,1) both;max-height:calc(100dvh - 40px);
+  overflow-y:auto}
+@keyframes modalIn{from{opacity:0;transform:translateY(16px) scale(.95)}to{opacity:1;transform:none}}
+.modal h2{margin:0;font-size:19px;letter-spacing:-.025em;font-weight:730}
+.modal p.desc{margin:6px 0 18px;font-size:13px;color:var(--muted);line-height:1.6}
+.modal .modal-foot{display:flex;gap:8px;justify-content:flex-end;margin-top:20px;flex-wrap:wrap}
+.modal .modal-foot.stack{flex-direction:column-reverse}
+.modal .modal-foot.stack .btn{width:100%}
+.form-grid{display:grid;gap:12px}
+.form-grid .lbl{font-size:11.5px;font-weight:650;color:var(--faint);margin:0 0 7px 4px;letter-spacing:.02em}
+.hintline{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--muted);
+  background:var(--well);border-radius:12px;padding:11px 13px;line-height:1.55}
+.hintline .ic{margin-top:2px;color:var(--faint)}
+
+/* toasts */
+.toasts{position:fixed;left:50%;top:calc(16px + env(safe-area-inset-top));transform:translateX(-50%);
+  z-index:300;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;width:min(440px,calc(100vw - 24px))}
+.toast{pointer-events:auto;display:flex;align-items:center;gap:10px;padding:11px 16px;border-radius:999px;
+  --r-card:999px;--blur:26px;--glass-bg:rgba(255,255,255,.72);--glass-bg-2:rgba(255,255,255,.82);
+  font-size:13px;font-weight:560;box-shadow:var(--shadow-sm),inset 0 1px 0 rgba(255,255,255,.8);
+  animation:toastIn .45s cubic-bezier(.2,1.4,.35,1) both;max-width:100%}
+.toast.out{animation:toastOut .3s ease forwards}
+@keyframes toastIn{from{opacity:0;transform:translateY(-14px) scale(.94)}to{opacity:1;transform:none}}
+@keyframes toastOut{to{opacity:0;transform:translateY(-10px) scale(.96)}}
+.toast .ic{color:var(--ok)}
+.toast.err .ic{color:var(--err)}
+.toast.warn .ic{color:var(--warn)}
+.toast span{min-width:0}
+
+/* dock on mobile */
+.dock{display:none}
+footer.page-foot{margin:30px 4px 0;display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--faint);
+  justify-content:space-between;align-items:center}
+footer.page-foot .links{display:flex;gap:14px;flex-wrap:wrap}
+footer.page-foot a{text-decoration:none}
+footer.page-foot a:hover{color:var(--text)}
+
+/* loading shimmer */
+.skel{border-radius:16px;background:linear-gradient(100deg,var(--well) 20%,var(--well-2) 40%,var(--well) 60%);
+  background-size:200% 100%;animation:shimmer 1.4s infinite linear;height:14px}
+@keyframes shimmer{to{background-position:-200% 0}}
+
+/* responsive */
+@media(max-width:980px){
+  .overview{grid-template-columns:1fr}
+  .hero-side{grid-template-columns:1fr 1fr;grid-template-rows:auto}
+  .hero{min-height:0}
+  .panels{grid-template-columns:1fr}
+}
 @media(max-width:760px){
-  main{padding:20px 14px 48px}
-  .bento{grid-template-columns:1fr 1fr;gap:12px}
-  .hero{grid-column:span 2}.hero .big{font-size:64px}
-  .add,.set,.login{grid-column:span 2}
-  .src{grid-column:span 2;grid-template-columns:1fr;gap:12px;padding:16px;border-radius:24px}
-  .figures{gap:16px;justify-content:space-between}.figures div b{font-size:23px}
-  .src .row{flex-wrap:wrap}
-  .tile{padding:19px;border-radius:24px}
-  .stat b{font-size:36px}
-  .hide-m{display:none}
-  .form{grid-template-columns:110px 1fr}
-  td.hide-m,th.hide-m{display:none}
+  .app{padding:12px 13px 120px}
+  .topbar{top:calc(6px + env(safe-area-inset-top));padding:8px 10px;border-radius:22px;gap:8px}
+  .brand p{display:none}
+  .brand h1{font-size:15.5px}
+  .mark{width:34px;height:34px;border-radius:11px}
+  .hide-s{display:none!important}
+  .topbar .seg{display:none}
+  .dock{
+    display:flex;position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));
+    transform:translateX(-50%);z-index:70;padding:6px;border-radius:999px;--r-card:999px;--blur:30px;
+    --glass-bg:rgba(255,255,255,.55);--glass-bg-2:rgba(255,255,255,.68);gap:2px;
+    box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.7);
+  }
+    .dock button{border:0;background:none;cursor:pointer;display:flex;flex-direction:column;align-items:center;
+    gap:3px;padding:7px 14px;border-radius:999px;font-size:10px;font-weight:640;color:var(--muted);
+    transition:color .2s,background .25s;min-width:64px}
+  .dock button[aria-selected="true"]{color:var(--text);background:var(--well-2)}
+  .dock .ic{width:21px;height:21px}
+  .hero{padding:22px 20px;border-radius:26px}
+  .hero .big{font-size:clamp(52px,15vw,72px)}
+  .hero-foot{gap:18px;justify-content:space-between}
+  .tile{padding:18px}
+  .tile .value{font-size:33px}
+  .src{padding:16px;border-radius:26px}
+  .cover{width:50px;height:50px;border-radius:15px}
+  .src-head{gap:11px}
+  .src-actions{gap:7px}
+  .src-actions .sep{display:none}
+  .keep{width:100%;gap:6px}
+  .keep .seg{flex:1}
+  .keep .seg button{flex:1;padding:0 6px}
+  .figures{gap:18px}
+  .figures .kv b{font-size:17px}
+  .rssrow .btn span{display:none}
+  .rssrow .btn{width:42px;padding:0}
+  .sync-card{flex-wrap:wrap;gap:14px}
+  .sync-card .spacer{display:none}
+  .sync-card .btn{width:100%}
+  .sec-head{margin-top:18px}
+  .modal{padding:20px 18px 16px;border-radius:26px}
+  .auth{padding:18px}
+  .auth-card{padding:28px 22px 22px;border-radius:28px}
+}
+@media(max-width:400px){
+  .figures{gap:14px}
+  .figures .kv b{font-size:16px}
 }
 </style>
 </head>
 <body>
-<div class="wallpaper" aria-hidden="true"><i></i><i></i><i></i></div>
-<main>
-  <div class="top">
-    <img class="logo" src="/logo.jpg?v=1" alt="Bili2Pod">
-    <div><b>Bili2Pod</b><small>把 B 站装进苹果播客里听</small></div>
-    <div class="sp"></div>
-    <span class="badge hide-m" id="statusBadge">未登录</span>
-    <span class="badge hide-m">免费开源 · GPL-3.0</span>
-    <button class="btn" onclick="toggleTheme()" title="切换浅色/深色">◐</button>
-  </div>
 
-  <div id="login" class="tile login">
-    <div class="row">
-      <input id="adminToken" type="password" placeholder="ADMIN_TOKEN">
-      <button class="primary" onclick="login()">登录后台</button>
+<!-- ── wallpaper ── -->
+<div class="wallpaper" aria-hidden="true">
+  <span class="orb a"></span><span class="orb b"></span>
+  <span class="orb c"></span><span class="orb d"></span>
+</div>
+<div class="grain" aria-hidden="true"></div>
+
+<!-- ── icons ── -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-sync" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 0 1-14.4 6.1L3.5 16"/><path d="M3.5 21v-5h5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.4-6.1l2.6 2.1"/><path d="M20.5 3v5h-5"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11.5" height="11.5" rx="2.8"/><path d="M5.5 15V6.5A2 2 0 0 1 7.5 4.5H15"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M3.5 6.5h17"/><path d="M8.5 6.5V5A1.5 1.5 0 0 1 10 3.5h4A1.5 1.5 0 0 1 15.5 5v1.5"/><path d="M6 6.5l.8 12.6a2 2 0 0 0 2 1.9h6.4a2 2 0 0 0 2-1.9L18 6.5"/><path d="M10 10.5v6M14 10.5v6"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5.5v13M15 5.5v13"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.6v12.8L19 12z"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="4"/><path d="M11 12.6 20.5 3M17 3h3.5v3.5M15.5 8l2 2"/></symbol>
+<symbol id="i-chev-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.2-4.2"/></symbol>
+<symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4 11.5 12.5"/><path d="M18 14v5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 19V8a1.5 1.5 0 0 1 1.5-1.5h5"/></symbol>
+<symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></symbol>
+<symbol id="i-rss" viewBox="0 0 24 24"><path d="M5 19.5a1.2 1.2 0 1 0 0-2.4 1.2 1.2 0 0 0 0 2.4z"/><path d="M4 11.5a8.5 8.5 0 0 1 8.5 8.5"/><path d="M4 4.5A15.5 15.5 0 0 1 19.5 20"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.2v5.1l3.4 2"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.6 4.6L19 7.4"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.8 22 20.2H2z"/><path d="M12 9.6v4.8M12 17.4v.2"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.7"/><path d="M4.6 20c1.2-4 4-6.2 7.4-6.2s6.2 2.2 7.4 6.2"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 7h12M8.5 12h12M8.5 17h12M4 7v.01M4 12v.01M4 17v.01"/></symbol>
+<symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 19a8.5 8.5 0 1 1 16 0"/><path d="M12 19l3.8-6"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h8.5M17.5 7H20M4 17h2.5M11.5 17H20"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/></symbol>
+<symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h3.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H15"/><path d="m10 8-4 4 4 4M6 12h9"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M14 10.5a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/></symbol>
+<symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.9 5.3L19.5 10l-5.6 1.7L12 17l-1.9-5.3L4.5 10l5.6-1.7z"/><path d="M18.5 16.5 19 18l1.5.5L19 19l-.5 1.5-.5-1.5L16.5 19l1.5-.5z"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+<symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></symbol>
+</defs></svg>
+
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+<!-- ── auth ── -->
+<div class="auth" id="auth">
+  <div class="glass auth-card">
+    <img class="auth-mark" src="/logo.jpg?v=1" alt="Bili2Pod" style="object-fit:cover">
+    <h1>Bili2Pod</h1>
+    <p class="sub">把 B 站装进苹果播客里听。<br>自托管的私人播客后台，音频只留在你自己的云上。</p>
+    <label class="label" for="adminToken">ADMIN_TOKEN</label>
+    <input id="adminToken" class="field mono" type="password" placeholder="输入后台令牌" autocomplete="current-password" spellcheck="false">
+    <button class="btn primary" id="loginBtn">
+      <span>登录后台</span>
+      <svg class="ic"><use href="#i-arrow"/></svg>
+    </button>
+    <p class="msg" id="loginErr"></p>
+    <div class="foot">
+      <span>令牌只存在于本页 sessionStorage</span>
     </div>
-    <p class="note">令牌只存在本页 sessionStorage，关标签页即失效。</p>
-    <p id="loginErr" class="err"></p>
   </div>
+</div>
 
-  <section class="bento" id="main" hidden>
-    <article class="tile hero" id="heroTile"></article>
-    <article class="tile stat" id="statSources"></article>
-    <article class="tile sync-tile">
-      <div><b>同步</b><p id="syncInfo">每晚 23:30 定时同步，添加源不会自动触发。</p></div>
-      <div class="row" style="margin-top:0">
-        <button class="dark" onclick="syncAll()">立即同步全部</button>
-        <button onclick="refresh()">刷新</button>
+<!-- ── app ── -->
+<div class="app" id="app" hidden>
+  <header class="topbar glass">
+    <div class="brand">
+      <img class="mark" src="/logo.jpg?v=1" alt="Bili2Pod" style="object-fit:cover">
+      <div>
+        <h1>Bili2Pod</h1>
+        <p id="brandSub">B 站 → 私人播客 RSS</p>
       </div>
-    </article>
-    <article class="tile stat" id="statReady"></article>
-    <article class="tile stat"><small>保留策略</small><b style="font-size:30px;padding-top:10px">30 天</b><span>超 9 GB 淘汰最旧</span></article>
+    </div>
 
-    <div id="sources" style="display:contents"></div>
+    <div class="seg" id="tabSeg" data-seg role="tablist" aria-label="主导航" style="margin-left:8px">
+      <span class="seg-lens"></span>
+      <button data-view="overview" role="tab" aria-selected="true">概览</button>
+      <button data-view="sources" role="tab" aria-selected="false">订阅源</button>
+      <button data-view="settings" role="tab" aria-selected="false">设置</button>
+    </div>
 
-    <article class="tile add">
-      <h3>添加订阅源</h3>
-      <div class="form">
-        <select id="newType" onchange="onTypeChange()">
-          <option value="up">UP 主</option>
-          <option value="fav">收藏夹</option>
-          <option value="watchlater">稍后再看</option>
-        </select>
-        <input id="newInput" placeholder="UID 或 UP 主主页 URL">
-        <select id="newKeep" onchange="onKeepChange('new')">
-          <option value="10" selected>最新 10 集</option>
-          <option value="all">全部拉取</option>
-          <option value="custom">自定义个数</option>
-        </select>
-        <input id="newKeepCustom" type="number" min="1" max="10000" value="20" hidden>
-        <button class="dark full" style="white-space:nowrap" onclick="addSource()">添加</button>
-      </div>
-      <div class="row" id="favRow" hidden>
-        <button class="small" onclick="loadFavFolders()">拉取我的收藏夹列表</button>
-        <select id="favSelect" style="flex:1"></select>
-      </div>
-      <p class="note">添加后不会自动同步，需手动点「同步」或等每晚 23:30 定时同步。</p>
-      <p id="addMsg" class="muted"></p>
-    </article>
+    <div class="spacer"></div>
+    <span class="chip live" id="loginChip" title="已通过 ADMIN_TOKEN 鉴权"><span class="dot"></span>已连接</span>
+    <button class="btn icon md" id="refreshBtn" aria-label="刷新数据" title="刷新数据">
+      <svg class="ic"><use href="#i-sync"/></svg>
+    </button>
+  </header>
 
-    <article class="tile set">
-      <h3>设置</h3>
-      <div class="setrow">
-        <b>B 站 Cookie</b>
-        <small id="cookieStatus">检查中…</small>
-        <textarea id="cookieInput" rows="2" placeholder="粘贴 B 站 Cookie（需含 SESSDATA），AES-GCM 加密存 D1，不回显"></textarea>
-        <div class="row"><button class="small primary" onclick="saveCookie()">校验并保存</button><span id="cookieMsg" class="muted"></span></div>
-      </div>
-      <div class="setrow">
-        <b>GitHub Token（同步触发）</b>
-        <small id="ghStatus">检查中…</small>
-        <div class="row">
-          <input id="ghInput" type="password" placeholder="github_pat_… 或 ghp_…">
-          <button class="small primary" onclick="saveGhToken()">加密保存</button>
+  <main class="views">
+    <!-- overview -->
+    <section class="view" data-view="overview">
+      <div class="overview">
+        <article class="glass hero">
+          <div class="eyebrow">
+            <svg class="ic sm"><use href="#i-db"/></svg> 存储空间
+            <span class="chip solid" id="storageMode" style="height:22px;font-size:10px;padding:0 8px">R2</span>
+          </div>
+          <div class="big" id="heroGB">0.00<span> GB</span></div>
+          <p class="sub" id="heroSub">— 集节目 · 已落盘 — 集 · 待下载 — 集</p>
+          <div class="meter" aria-hidden="true"><i id="meterFill" style="width:0%"></i></div>
+          <div class="meter-cap"><span id="meterUsed">已用 0%</span><span id="meterCap">上限 9 GB</span></div>
+          <div class="hero-foot">
+            <div class="kv"><b id="kvEps">0</b><small>节目总数</small></div>
+            <div class="kv"><b id="kvReady">0</b><small>已落盘</small></div>
+            <div class="kv"><b id="kvPending">0</b><small>待下载</small></div>
+            <div class="kv" id="kvKVWrap"><b id="kvKV">0</b><small>KV 缓存</small></div>
+          </div>
+        </article>
+
+        <div class="hero-side">
+          <article class="glass tile">
+            <div class="label">订阅源</div>
+            <div class="value"><span id="srcTotal">0</span><small> 个</small></div>
+            <div class="tile-row" id="srcTypes"></div>
+          </article>
+          <article class="glass tile">
+            <div class="label">已落盘 / 节目</div>
+            <div class="value"><span id="readyRatio">0</span><small> / <span id="readyOf">0</span></small></div>
+            <div class="hint" id="readyHint">音频副本可直接离线收听</div>
+          </article>
         </div>
-        <p id="ghMsg" class="muted"></p>
-      </div>
-    </article>
-  </section>
-  <p id="syncMsg" class="muted"></p>
 
-  <footer>
-    <span>Bili2Pod · GPL-3.0</span>
-    <span>与哔哩哔哩、Apple、Cloudflare 无隶属关系</span>
-    <span>仅供个人学习使用</span>
+        <article class="glass sync-card">
+          <div class="sync-orb"><svg class="ic lg" style="color:var(--accent)"><use href="#i-sync"/></svg></div>
+          <div class="grow">
+            <h3>手动同步</h3>
+            <p id="syncInfo">每晚 23:30 定时同步；添加源不会自动触发，也可手动同步</p>
+          </div>
+          <button class="btn primary" id="syncAllBtn">
+            <svg class="ic"><use href="#i-sync"/></svg><span>立即同步全部</span>
+          </button>
+        </article>
+      </div>
+
+      <div class="sec-head">
+        <h2>最近同步</h2><div class="rule"></div>
+        <span class="aside" id="lastRunAside">—</span>
+      </div>
+      <article class="glass tile" id="lastRunTile" style="padding:20px 22px">
+        <div class="row wrap" style="gap:16px">
+          <svg class="ic lg faint"><use href="#i-clock"/></svg>
+          <div class="grow"><div id="lastRunTitle" style="font-size:14px;font-weight:640">尚无同步记录</div>
+          <div class="mini-note" id="lastRunDesc" style="margin-top:4px">每晚 23:30 自动同步，或点上方「立即同步全部」。</div></div>
+          <span class="badge" id="lastRunBadge">—</span>
+        </div>
+      </article>
+    </section>
+
+    <!-- sources -->
+    <section class="view" data-view="sources" hidden>
+      <div class="sec-head">
+        <h2>订阅源</h2><span class="aside" id="srcCount">0 个</span><div class="rule"></div>
+        <span class="aside">每源一条独立 RSS</span>
+      </div>
+      <div class="row" style="gap:10px;margin-bottom:14px;align-items:center">
+        <div class="rssbox grow" style="height:46px">
+          <svg class="ic"><use href="#i-search"/></svg>
+          <input id="searchInput" placeholder="搜索标题、UID 或收藏夹 ID" aria-label="搜索订阅源">
+        </div>
+        <button class="btn primary" id="addBtn" style="height:46px">
+          <svg class="ic"><use href="#i-plus"/></svg><span class="hide-s">添加订阅源</span><span class="sr">添加订阅源</span>
+        </button>
+      </div>
+      <div class="list" id="sourceList"></div>
+    </section>
+
+    <!-- settings -->
+    <section class="view" data-view="settings" hidden>
+      <div class="sec-head"><h2>设置</h2><div class="rule"></div><span class="aside">凭据加密存储</span></div>
+      <div class="panels">
+        <article class="glass panel">
+          <h3>B 站 Cookie</h3>
+          <p class="desc">收藏夹与「稍后再看」必须使用登录 Cookie。AES-GCM 加密后存入 D1，接口永不回显。</p>
+          <div class="statusline" id="cookieStatus">检查中…</div>
+          <textarea class="field mono" id="cookieInput" rows="3" placeholder="粘贴 B 站 Cookie（需含 SESSDATA）" spellcheck="false"></textarea>
+          <div class="foot">
+            <button class="btn primary md" id="saveCookieBtn">校验并保存</button>
+            <span class="mini-note" id="cookieMsg" style="margin-top:0"></span>
+          </div>
+          <p class="mini-note">后台保存的 Cookie 与 GitHub Actions 的 BILI_COOKIE 是两处独立配置，实际抓取用的是 Actions Secret。</p>
+        </article>
+
+        <article class="glass panel">
+          <h3>GitHub Token</h3>
+          <p class="desc">用于在后台点「同步」时触发 Actions。Fine-grained token 只授权本仓库，Actions 权限 Read and write。</p>
+          <div class="statusline" id="ghStatus">检查中…</div>
+          <div class="row">
+            <input class="field mono grow" id="ghInput" type="password" placeholder="github_pat_… 或 ghp_…" spellcheck="false" autocomplete="off">
+            <button class="btn primary md" id="saveGhBtn">保存</button>
+          </div>
+          <p class="mini-note" id="ghMsg"></p>
+          <div class="divider"></div>
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <div style="font-size:13.5px;font-weight:650">当前会话</div>
+              <div class="mini-note" style="margin-top:2px">令牌只保存在本标签页，关闭即失效</div>
+            </div>
+            <button class="btn md danger" id="logoutBtn">
+              <svg class="ic sm"><use href="#i-logout"/></svg>退出
+            </button>
+          </div>
+        </article>
+      </div>
+
+    </section>
+  </main>
+
+  <footer class="page-foot">
+    <span>Bili2Pod · GPL-3.0 · 与哔哩哔哩 / Apple / Cloudflare 无隶属关系 · 仅供个人学习使用</span>
+    <span class="links">
+      <a href="https://github.com/WRM-FW/Bili2Pod" target="_blank" rel="noopener">GitHub</a>
+    </span>
   </footer>
-</main>
+</div>
+
+<!-- ── mobile dock ── -->
+<nav class="glass dock" id="dock" aria-label="主导航">
+  <button data-view="overview" aria-selected="true"><svg class="ic"><use href="#i-gauge"/></svg><span>概览</span></button>
+  <button data-view="sources" aria-selected="false"><svg class="ic"><use href="#i-rss"/></svg><span>订阅源</span></button>
+  <button data-view="settings" aria-selected="false"><svg class="ic"><use href="#i-sliders"/></svg><span>设置</span></button>
+</nav>
+
+<!-- ── add source modal ── -->
+<div class="backdrop" id="addModal" hidden>
+  <div class="glass modal" role="dialog" aria-modal="true" aria-labelledby="addTitle">
+    <h2 id="addTitle">添加订阅源</h2>
+    <p class="desc">添加后不会自动同步，请再点「同步」拉取，或等每晚 23:30 定时同步。</p>
+    <div class="form-grid">
+      <div>
+        <div class="lbl">类型</div>
+        <div class="seg" id="typeSeg" data-seg style="width:100%">
+          <span class="seg-lens"></span>
+          <button data-value="up" aria-selected="true" style="flex:1">UP 主</button>
+          <button data-value="fav" aria-selected="false" style="flex:1">收藏夹</button>
+          <button data-value="watchlater" aria-selected="false" style="flex:1">稍后再看</button>
+        </div>
+      </div>
+      <div id="addInputWrap">
+        <label class="lbl" id="addInputLabel" for="addInput">UID 或 UP 主主页 URL</label>
+        <input class="field" id="addInput" placeholder="例如 2 或 https://space.bilibili.com/2" spellcheck="false" autocomplete="off">
+      </div>
+      <div id="favWrap" hidden>
+        <button class="btn md" id="loadFavBtn" style="width:100%">
+          <svg class="ic sm"><use href="#i-folder"/></svg>拉取我的收藏夹列表
+        </button>
+        <select class="field" id="favSelect" style="margin-top:8px" hidden aria-label="收藏夹"></select>
+      </div>
+      <div>
+        <div class="lbl">保留集数</div>
+        <div class="row" style="gap:8px;align-items:center">
+          <div class="seg tiny" id="keepSeg" data-seg style="flex:1">
+            <span class="seg-lens"></span>
+            <button data-value="10" aria-selected="true" style="flex:1">最新 10 集</button>
+            <button data-value="all" aria-selected="false" style="flex:1">全部拉取</button>
+            <button data-value="custom" aria-selected="false" style="flex:1">自定义</button>
+          </div>
+          <input class="field" id="keepCustom" type="number" min="1" max="10000" value="20" hidden style="width:78px;height:32px;border-radius:10px;padding:0 8px;text-align:center">
+        </div>
+        <p class="mini-note" id="keepHint">RSS 显示最新 10 集，候选抓取 20 集。</p>
+      </div>
+      <div class="hintline"><svg class="ic sm"><use href="#i-spark"/></svg><span id="addHint">一个 UP 主 = 一条独立 RSS，多 P 视频按分 P 展开。</span></div>
+    </div>
+    <p class="mini-note" id="addMsg" style="color:var(--err)"></p>
+    <div class="modal-foot">
+      <button class="btn" data-close="addModal">取消</button>
+      <button class="btn primary" id="addSubmit">添加</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── confirm modal ── -->
+<div class="backdrop" id="confirmModal" hidden>
+  <div class="glass modal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" style="max-width:400px">
+    <h2 id="confirmTitle">确认操作</h2>
+    <p class="desc" id="confirmDesc">此操作不可撤销。</p>
+    <div class="modal-foot stack">
+      <button class="btn danger" id="confirmOk">确认</button>
+      <button class="btn" id="confirmCancel">取消</button>
+    </div>
+  </div>
+</div>
 
 <script>
-const $ = (id) => document.getElementById(id);
-let token = sessionStorage.getItem("adminToken") || "";
-let sourcesCache = [];
-const expanded = new Set();
-const epCache = {};
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const LS_TOKEN = 'bili2pod-glass-token';
 
-function applyTheme(t){ document.documentElement.dataset.theme = t;
-  localStorage.setItem("bili2pod-theme", t); }
-function toggleTheme(){ applyTheme(
-  document.documentElement.dataset.theme === "dark" ? "light" : "dark"); }
-applyTheme(localStorage.getItem("bili2pod-theme") ||
-  (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+const state = {
+  token: sessionStorage.getItem(LS_TOKEN) || '',
+  stats: null,
+  sources: [],
+  expanded: new Set(),
+  epCache: {},
+  view: 'overview',
+  query: '',
+};
 
+/* ── format ── */
+const fmtBytes = (n) => {
+  n = Number(n) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n / 1024).toFixed(0) + ' KB';
+  if (n < 1073741824) return (n / 1048576).toFixed(1) + ' MB';
+  return (n / 1073741824).toFixed(2) + ' GB';
+};
+const sizeParts = (n) => {
+  n = Number(n) || 0;
+  if (n >= 1073741824) return { v: (n / 1073741824).toFixed(2), u: 'GB' };
+  return { v: (n / 1048576).toFixed(1), u: 'MB' };
+};
+const fmtNum = (n) => new Intl.NumberFormat('zh-CN').format(Number(n) || 0);
+const fmtTime = (s) => (s ? new Date(s * 1000).toLocaleString('zh-CN', { hour12: false }) : '—');
+function fmtAgo(s) {
+  if (!s) return '从未';
+  const d = Date.now() / 1000 - s;
+  if (d < 60) return '刚刚';
+  if (d < 3600) return Math.floor(d / 60) + ' 分钟前';
+  if (d < 86400) return Math.floor(d / 3600) + ' 小时前';
+  if (d < 86400 * 30) return Math.floor(d / 86400) + ' 天前';
+  return fmtTime(s).slice(0, 10);
+}
+const fmtDur = (s) => {
+  if (!s) return '—';
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(sec).padStart(2, '0');
+};
+const typeName = { up: 'UP 主', fav: '收藏夹', watchlater: '稍后再看' };
+const typeTag = { up: 'UP', fav: '收藏夹', watchlater: '稍后再看' };
+const keepLabel = (k) => (k === null ? '全部拉取' : '保留 ' + (k ?? 10) + ' 集');
+const statusName = { ready: '已落盘', pending: '待下载', downloading: '下载中', failed: '失败', expired: '已过期' };
+
+/* ── http ── */
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    ...opts,
-    headers: { "Content-Type": "application/json",
-               "Authorization": "Bearer " + token, ...(opts.headers || {}) },
-  });
+  const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+  if (state.token) headers.Authorization = 'Bearer ' + state.token;
+  const res = await fetch(path, { ...opts, headers });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+  if (res.status === 401) {
+    const e = new Error(data.error || '未授权');
+    e.unauthorized = true;
+    throw e;
+  }
+  if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
   return data;
 }
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
-  (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-const fmtBytes = (n) => !n ? "0 MB" :
-  n >= 1e9 ? (n/1e9).toFixed(2)+" GB" : n >= 1e6 ? (n/1e6).toFixed(1)+" MB" :
-  n >= 1e3 ? (n/1e3).toFixed(0)+" KB" : n+" B";
-const fmtMB = (n) => n ? (n/1048576).toFixed(1)+" MB" : "—";
-const fmtTime = (s) => s ? new Date(s*1000).toLocaleString("zh-CN") : "-";
-const fmtDur = (s) => {
-  if (!s) return "—";
-  const h = Math.floor(s/3600), m = Math.floor(s%3600/60), sec = s%60;
-  const mm = h ? String(m).padStart(2,"0") : String(m);
-  return (h ? h+":" : "") + mm + ":" + String(sec).padStart(2,"0");
-};
-const typeName = { up:"UP 主", fav:"收藏夹", watchlater:"稍后再看" };
-const keepLabel = (k) => k === null ? "全部拉取" : "保留 " + (k ?? 10) + " 集";
-const rssOf = (s) => {
-  try { const u = new URL(s.rssUrl); return location.origin + u.pathname; }
-  catch { return s.rssUrl; }
-};
-
-async function login() {
-  token = $("adminToken").value.trim();
-  try {
-    await api("/api/stats");
-    sessionStorage.setItem("adminToken", token);
-    $("login").hidden = true; $("main").hidden = false;
-    $("statusBadge").innerHTML = "<b>●</b> 已登录";
-    refresh();
-  } catch (e) { $("loginErr").textContent = "登录失败：" + e.message; }
-}
-
-function imgOf(s) {
-  if (s.type === "watchlater") return "/podcast-cover.jpg?v=5";
-  const u = s.cover;
-  if (!u) return "/placeholder.svg?v=1";
-  const https = u.replace(/^http:/, "https:");
-  try {
-    const h = new URL(https).hostname;
-    if (h === "hdslb.com" || h.endsWith(".hdslb.com")) return "/img?u=" + encodeURIComponent(https);
-  } catch {}
-  return https;
-}
-
-function keepCtlHtml(prefix, keep) {
-  const mode = keep === null ? "all" : keep === 10 || keep === undefined ? "10" : "custom";
-  return `<span>保留</span>
-    <select id="${prefix}-keep" onchange="onKeepChange('${prefix}')">
-      <option value="10" ${mode==="10"?"selected":""}>最新 10 集</option>
-      <option value="all" ${mode==="all"?"selected":""}>全部拉取</option>
-      <option value="custom" ${mode==="custom"?"selected":""}>自定义…</option>
-    </select>
-    <input id="${prefix}-keepCustom" type="number" min="1" max="10000"
-      value="${mode==="custom" ? keep : 20}" ${mode==="custom" ? "" : "hidden"}>`;
-}
-function onKeepChange(prefix) {
-  const sel = prefix === "new" ? $("newKeep") : $(prefix + "-keep");
-  const custom = prefix === "new" ? $("newKeepCustom") : $(prefix + "-keepCustom");
-  if (custom) custom.hidden = sel.value !== "custom";
-}
-function readKeep(prefix) {
-  const sel = prefix === "new" ? $("newKeep") : $(prefix + "-keep");
-  if (sel.value === "all") return "all";
-  if (sel.value === "custom") {
-    const n = Number((prefix === "new" ? $("newKeepCustom") : $(prefix + "-keepCustom")).value);
-    if (!Number.isInteger(n) || n < 1 || n > 10000) throw new Error("自定义集数必须是 1-10000 的整数");
-    return n;
+function fail(e) {
+  if (e && e.unauthorized) {
+    leaveApp('登录已失效，请重新输入 ADMIN_TOKEN');
+    return;
   }
-  return 10;
+  if (e instanceof TypeError) { toast('无法连接后台，请确认页面是从 Worker 域名打开的', 'error', 4600); return; }
+  toast(e.message || String(e), 'error', 4200);
 }
 
-async function refresh() {
-  const [stats, sources] = await Promise.all([api("/api/stats"), api("/api/sources")]);
-  sourcesCache = sources.sources;
-  const byType = stats.sourcesByType || {};
-  const srcCount = Object.values(byType).reduce((a,b)=>a+b,0);
-  const ready = (stats.audioByStatus || []).find(a => a.status === "ready");
-  const pending = (stats.audioByStatus || [])
-    .filter(a => a.status === "pending" || a.status === "downloading")
-    .reduce((n,a)=>n+a.n,0);
-  const gb = (stats.cachedBytes||0)/1e9;
-  const pct = Math.min(100, (stats.cachedBytes||0) / (9*1024*1024*1024) * 100);
-  $("heroTile").innerHTML = `
-    <small>STORAGE · R2</small>
-    <div class="big">${gb.toFixed(2)}<span> GB</span></div>
-    <p>${stats.episodeCount} 集节目 · 已落盘 ${ready ? ready.n : 0} 集 · 待下载 ${pending} 集</p>
-    <div class="meter"><i style="width:${pct.toFixed(1)}%"></i></div>
-    <div class="cap"><span>已用 ${pct.toFixed(1)}%</span><span>上限 9 GB</span></div>`;
-  $("statSources").innerHTML = `<small>订阅源</small><b>${srcCount}</b>
-    <span>UP ${byType.up||0} · 收藏夹 ${byType.fav||0} · 稍后再看 ${byType.watchlater||0}</span>`;
-  $("statReady").innerHTML = `<small>已落盘</small>
-    <b>${ready ? ready.n : 0}<span style="font-size:20px"> / ${stats.episodeCount}</span></b>
-    <span>待下载 ${pending} 集</span>`;
-  $("syncInfo").innerHTML = (stats.lastSyncRun
-    ? "上次同步 " + fmtTime(stats.lastSyncRun.started_at) + "（" + esc(stats.lastSyncRun.status) + "）<br>"
-    : "") + "每晚 23:30 定时同步 · 添加源不会自动触发";
+/* ── segmented controls ── */
+function wireSeg(seg) {
+  if (!seg) return;
+  const lens = seg.querySelector('.seg-lens');
+  const buttons = $$('button', seg);
+  if (!lens || !buttons.length) return;
+  const pad = parseFloat(getComputedStyle(seg).paddingLeft) || 4;
+  const move = () => {
+    const active = seg.querySelector('button[aria-selected="true"]') || buttons[0];
+    const r = active.getBoundingClientRect();
+    const pr = seg.getBoundingClientRect();
+    lens.style.width = r.width + 'px';
+    lens.style.transform = 'translateX(' + (r.left - pr.left - pad) + 'px)';
+  };
+  seg._moveLens = move;
+  buttons.forEach((b) => {
+    b.addEventListener('click', () => {
+      buttons.forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+      move();
+      seg.dispatchEvent(new CustomEvent('segchange', { detail: { value: b.dataset.value ?? b.dataset.view, button: b }, bubbles: true }));
+    });
+  });
+  requestAnimationFrame(move);
+  setTimeout(move, 120);
+}
+function segValue(seg) {
+  const b = seg && seg.querySelector('button[aria-selected="true"]');
+  return b ? b.dataset.value : null;
+}
+function setSeg(seg, value) {
+  if (!seg) return;
+  $$('button', seg).forEach((b) => b.setAttribute('aria-selected', String((b.dataset.value ?? b.dataset.view) === String(value))));
+  if (seg._moveLens) seg._moveLens();
+}
+function moveAllLenses() {
+  $$('[data-seg]').forEach((s) => s._moveLens && s._moveLens());
+}
+addEventListener('resize', () => requestAnimationFrame(moveAllLenses));
 
-  const totalBytes = sourcesCache.reduce((n,s)=>n+(s.stats?.storageBytes||0),0);
-  $("sources").innerHTML = sourcesCache.map((s) => {
-    const st = s.stats || {};
-    const share = totalBytes ? (st.storageBytes||0)/totalBytes*100 : 0;
-    const isOpen = expanded.has(s.id);
-    return `
-    <article class="tile src">
-      <div class="head">
-        <img class="av" src="${esc(imgOf(s))}" alt="" onerror="this.onerror=null;this.src='/placeholder.svg?v=1'">
-        <div style="min-width:0"><h3>${esc(s.title)}</h3>
-          <small>${esc(s.external_id)} · ${esc(typeName[s.type] || s.type)} · ${esc(keepLabel(s.keep_limit))} · 上次同步 ${fmtTime(s.last_sync_at)}${s.last_error ? ` · <span class="err">${esc(s.last_error)}</span>` : ""}</small></div>
-        <span class="pill ${s.enabled ? "on" : "off"}">${s.enabled ? "● 启用" : "● 已暂停"}</span>
-      </div>
-      <div class="mid"><div class="figures">
-        <div><b>${st.episodeCount ?? 0}</b><small>总集数</small></div>
-        <div><b>${st.readyCount ?? 0}</b><small>已落盘</small></div>
-        <div><b>${st.pendingCount ?? 0}</b><small>待下载${st.failedCount ? " · 失败 " + st.failedCount : ""}</small></div>
-        <div><b>${fmtBytes(st.storageBytes)}</b><small>存储占用</small></div>
-      </div>
-      <div class="share"><span>占全部源 ${share.toFixed(1)}%</span>
-        <div class="bar"><i style="width:${share.toFixed(1)}%"></i></div></div></div>
-      <div class="right"><div class="rss"><input readonly value="${esc(rssOf(s))}">
-        <button class="dark" onclick="copyText('${esc(rssOf(s))}')">复制 RSS</button></div>
-      <div class="row">
-        ${keepCtlHtml("src-" + s.id, s.keep_limit)}
-        <button class="small" onclick="saveKeep('${s.id}')">保存</button>
-        <span class="grow"></span>
-        <button class="small" onclick="syncOne('${s.id}')">同步</button>
-        <button class="small" onclick="toggleSource('${s.id}', ${s.enabled ? 0 : 1})">${s.enabled ? "暂停" : "恢复"}</button>
-        <button class="small" onclick="rotateToken('${s.id}')">换 Token</button>
-        <button class="small danger" onclick="deleteSource('${s.id}')">删除</button>
-      </div></div>
-      <div class="ep-wrap">
-        <button class="small" onclick="toggleEpisodes('${s.id}')">${isOpen ? "收起每集占用" : "查看每集占用"}</button>
-        <div id="eps-${s.id}">${isOpen ? (epCache[s.id] || '<p class="muted">加载中…</p>') : ""}</div>
-      </div>
-    </article>`;
-  }).join("") || '<article class="tile src muted">暂无订阅源，在下方添加。</article>';
+/* ── stats ── */
+function modeLabel(mode) {
+  if (mode === 'r2') return 'R2';
+  if (mode === 'kv') return 'KV';
+  return 'PROXY · KV';
+}
+function renderStats() {
+  const s = state.stats || {};
+  const byType = s.sourcesByType || {};
+  const srcCount = Object.values(byType).reduce((a, b) => a + (Number(b) || 0), 0);
+  const audio = s.audioByStatus || [];
+  const sum = (names) => audio.filter((a) => names.includes(a.status)).reduce((n, a) => n + (Number(a.n) || 0), 0);
+  const ready = sum(['ready']);
+  const downloading = sum(['downloading']);
+  const pending = sum(['pending']) + downloading;
+  const episodes = Number(s.episodeCount) || 0;
+  const mode = s.storageMode || 'proxy';
+  const bytes = mode === 'r2' ? Number(s.cachedBytes) || 0 : Number(s.kvUsedBytes ?? s.cachedBytes) || 0;
+  const cap = mode === 'r2' ? 9 * 1073741824 : Number(s.kvCapacityBytes) || 943718400;
+  const pct = Math.max(0, Math.min(100, bytes / cap * 100));
+  const part = sizeParts(bytes);
 
-  for (const id of expanded) loadEpisodes(id);
-  checkCookie();
-  checkGhToken();
+  $('#heroGB').innerHTML = part.v + '<span> ' + part.u + '</span>';
+  $('#heroSub').textContent = episodes + ' 集节目 · 已落盘 ' + ready + ' 集 · 待下载 ' + pending + ' 集';
+  $('#meterFill').style.width = Math.max(1.5, pct).toFixed(1) + '%';
+  $('#meterUsed').textContent = '已用 ' + pct.toFixed(1) + '%';
+  $('#meterCap').textContent = '上限 ' + fmtBytes(cap);
+  $('#storageMode').textContent = modeLabel(mode);
+  $('#kvEps').textContent = fmtNum(episodes);
+  $('#kvReady').textContent = fmtNum(ready);
+  $('#kvPending').textContent = fmtNum(pending);
+  $('#kvKV').textContent = fmtBytes(s.kvUsedBytes || 0);
+  $('#srcTotal').textContent = fmtNum(srcCount);
+  $('#srcTypes').innerHTML = [
+    ['up', 'UP 主', byType.up || 0],
+    ['fav', '收藏夹', byType.fav || 0],
+    ['wl', '稍后再看', byType.watchlater || 0],
+  ].map(([cls, label, n]) => '<span class="tag ' + cls + '">' + label + ' ' + n + '</span>').join('');
+  $('#readyRatio').textContent = fmtNum(ready);
+  $('#readyOf').textContent = fmtNum(episodes);
+  $('#readyHint').textContent = episodes
+    ? Math.round(ready / episodes * 100) + '% 的节目已有音频副本'
+    : '还没有节目，先添加订阅源';
+
+  const run = s.lastSyncRun;
+  if (run) {
+    const done = run.status === 'complete' || run.status === 'success';
+    const running = run.status === 'running';
+    const badge = running ? 'pending' : done ? 'ready' : 'failed';
+    const text = running ? '同步中' : done ? '已完成' : '失败';
+    $('#syncInfo').textContent = '上次同步 ' + fmtAgo(run.started_at) + ' · ' + text +
+      (run.detail ? ' · ' + run.detail : '') + '（' + fmtTime(run.started_at) + '）';
+    $('#lastRunAside').textContent = fmtAgo(run.started_at);
+    $('#lastRunTitle').textContent = '最近一次同步 · ' + text;
+    $('#lastRunDesc').textContent = (run.detail || '由你手动触发') + ' · ' + fmtTime(run.started_at);
+    $('#lastRunBadge').textContent = text;
+    $('#lastRunBadge').className = 'badge ' + badge;
+  } else {
+    $('#syncInfo').textContent = '每晚 23:30 定时同步；添加源不会自动触发，也可手动同步';
+    $('#lastRunAside').textContent = '尚无记录';
+    $('#lastRunTitle').textContent = '尚无同步记录';
+    $('#lastRunDesc').textContent = '每晚 23:30 自动同步，或点「立即同步全部」。';
+    $('#lastRunBadge').textContent = '待运行';
+    $('#lastRunBadge').className = 'badge pending';
+  }
 }
 
-const stName = { ready:"已落盘", pending:"待下载", downloading:"下载中",
-  failed:"失败", expired:"已过期" };
-async function loadEpisodes(id) {
+/* ── sources ── */
+function rssOf(s) {
   try {
-    const { episodes, stats } = await api(`/api/sources/${id}/episodes?limit=500`);
-    const sum = episodes.reduce((n,e)=>n+(e.cached && e.audio_status==="ready" ? (e.size||0) : 0),0);
-    epCache[id] = `
-      <table>
-        <tr><th>#</th><th>节目</th><th class="r hide-m">时长</th><th class="r">占用</th><th class="r">状态</th></tr>
-        ${episodes.map((e,i) => `
-        <tr>
-          <td class="muted">${i+1}</td>
-          <td class="ep-title">${esc(e.title)}
-            <span class="ep-sub">${esc(e.bvid)} · ${fmtTime(e.pubdate).split(" ")[0]}</span></td>
-          <td class="r hide-m">${fmtDur(e.duration)}</td>
-          <td class="r">${e.cached && e.audio_status==="ready" ? fmtMB(e.size) : "—"}</td>
-          <td class="r"><span class="st ${esc(e.audio_status || "pending")}">${esc(stName[e.audio_status] || e.audio_status || "待下载")}</span></td>
-        </tr>`).join("") || '<tr><td class="muted" colspan="5">暂无节目，手动同步后刷新</td></tr>'}
-      </table>
-      <div class="ep-foot">共 ${stats.episodeCount} 集 · 已落盘 ${stats.readyCount} 集 ·
-        待下载 ${stats.pendingCount} 集 · 合计占用 ${fmtBytes(sum)}${episodes.length >= 500 ? "（仅显示前 500 集）" : ""}</div>`;
+    const u = new URL(s.rssUrl);
+    return location.origin + u.pathname;
   } catch (e) {
-    epCache[id] = `<p class="err">加载失败：${esc(e.message)}</p>`;
+    return s.rssUrl || '';
   }
-  const el = $("eps-" + id);
-  if (el && expanded.has(id)) el.innerHTML = epCache[id];
 }
-function toggleEpisodes(id) {
-  if (expanded.has(id)) expanded.delete(id); else expanded.add(id);
-  refresh();
+function imgOf(s) {
+  if (s.type === 'watchlater') return '/podcast-cover.jpg?v=5';
+  if (s.cover) {
+    let u = String(s.cover).replace(/^http:/, 'https:');
+    try {
+      const h = new URL(u).hostname;
+      if (h === 'hdslb.com' || h.endsWith('.hdslb.com')) return '/img?u=' + encodeURIComponent(u);
+    } catch (e) { /* direct */ }
+    return u;
+  }
+  return '/placeholder.svg?v=1';
 }
+function visibleSources() {
+  const q = state.query.trim().toLowerCase();
+  if (!q) return state.sources;
+  return state.sources.filter((s) =>
+    (String(s.title) + ' ' + String(s.external_id) + ' ' + (typeName[s.type] || '')).toLowerCase().includes(q));
+}
+function sourceCard(s) {
+  const st = s.stats || {};
+  const total = state.sources.reduce((n, x) => n + (Number(x.stats && x.stats.storageBytes) || 0), 0);
+  const share = total ? (Number(st.storageBytes) || 0) / total * 100 : 0;
+  const open = state.expanded.has(s.id);
+  const kp = s.keep_limit;
+  const mode = kp === null ? 'all' : Number(kp) === 10 ? '10' : 'custom';
+  const fallback = '/placeholder.svg?v=1';
+  return `
+  <article class="glass src" data-id="${esc(s.id)}">
+    <div class="src-head">
+      <img class="cover" src="${esc(imgOf(s))}" alt="" loading="lazy"
+           data-fb="${esc(fallback)}" onerror="this.onerror=null;this.src=this.dataset.fb">
+      <div class="src-title">
+        <h3 title="${esc(s.title)}">${esc(s.title)}</h3>
+        <div class="src-meta">
+          <span class="tag ${s.type === 'watchlater' ? 'wl' : esc(s.type)}">${esc(typeTag[s.type] || s.type)}</span>
+          <span>${esc(s.external_id)}</span><span>·</span>
+          <span>${keepLabel(kp)}</span><span>·</span>
+          <span title="${esc(fmtTime(s.last_sync_at))}">同步 ${fmtAgo(s.last_sync_at)}</span>
+          ${s.last_error ? '<span class="tag" style="color:var(--err);background:var(--err-bg)">' + esc(s.last_error) + '</span>' : ''}
+        </div>
+      </div>
+      <span class="state ${s.enabled ? 'on' : 'off'}"><span class="dot"></span>${s.enabled ? '已启用' : '已暂停'}</span>
+    </div>
 
-async function saveKeep(id) {
+    <div class="figures">
+      <div class="kv"><b>${fmtNum(st.episodeCount)}</b><small>总集数</small></div>
+      <div class="kv"><b>${fmtNum(st.readyCount)}</b><small>已落盘</small></div>
+      <div class="kv"><b>${fmtNum(st.pendingCount)}</b><small>待下载</small></div>
+      <div class="kv"><b>${fmtNum(st.failedCount)}</b><small>失败</small></div>
+      <div class="kv"><b style="font-size:17px">${fmtBytes(st.storageBytes)}</b><small>占用</small></div>
+    </div>
+
+    <div class="share">
+      <span>占全部 ${share.toFixed(1)}%</span>
+      <div class="bar"><i style="width:${share.toFixed(1)}%"></i></div>
+    </div>
+
+    <div class="rssrow">
+      <div class="rssbox">
+        <svg class="ic sm"><use href="#i-rss"/></svg>
+        <input readonly value="${esc(rssOf(s))}" aria-label="RSS 地址" spellcheck="false">
+      </div>
+      <button class="btn md" data-act="copy" data-id="${esc(s.id)}">
+        <svg class="ic sm"><use href="#i-copy"/></svg><span>复制 RSS</span>
+      </button>
+    </div>
+
+    <div class="src-actions">
+      <div class="keep">
+        <div class="seg tiny" data-seg data-keep="${esc(s.id)}">
+          <span class="seg-lens"></span>
+          <button data-value="10" aria-selected="${mode === '10'}">10 集</button>
+          <button data-value="all" aria-selected="${mode === 'all'}">全部</button>
+          <button data-value="custom" aria-selected="${mode === 'custom'}">自定义</button>
+        </div>
+        <input class="field num" type="number" min="1" max="10000" value="${mode === 'custom' ? Number(kp) : 20}"
+               ${mode === 'custom' ? '' : 'hidden'} aria-label="自定义保留集数" style="width:72px;height:34px;border-radius:10px;padding:0 8px;text-align:center">
+        <button class="btn sm" data-act="saveKeep" data-id="${esc(s.id)}">保存</button>
+      </div>
+      <span style="flex:1"></span>
+      <button class="btn icon sm" data-act="sync" data-id="${esc(s.id)}" title="同步该源" aria-label="同步该源">
+        <svg class="ic sm"><use href="#i-sync"/></svg></button>
+      <button class="btn icon sm" data-act="toggle" data-id="${esc(s.id)}"
+        title="${s.enabled ? '暂停该源' : '恢复该源'}" aria-label="${s.enabled ? '暂停该源' : '恢复该源'}">
+        <svg class="ic sm"><use href="#i-${s.enabled ? 'pause' : 'play'}"/></svg></button>
+      <button class="btn icon sm" data-act="token" data-id="${esc(s.id)}" title="重新生成 RSS Token" aria-label="重新生成 RSS Token">
+        <svg class="ic sm"><use href="#i-key"/></svg></button>
+      <button class="btn icon sm danger" data-act="delete" data-id="${esc(s.id)}" title="删除订阅源" aria-label="删除订阅源">
+        <svg class="ic sm"><use href="#i-trash"/></svg></button>
+    </div>
+
+    <button class="ep-toggle" data-act="eps" data-id="${esc(s.id)}" aria-expanded="${open}">
+      <svg class="ic sm"><use href="#i-chev-down"/></svg>
+      <span>${open ? '收起每集占用' : '查看每集占用'}</span>
+      <span style="flex:1"></span>
+      <span style="font-weight:500">${fmtNum(st.episodeCount)} 集</span>
+    </button>
+    ${open ? '<div class="ep-body">' + (state.epCache[s.id] || '<div class="ep-foot">加载中…</div>') + '</div>' : ''}
+  </article>`;
+}
+function renderSources() {
+  const list = $('#sourceList');
+  const items = visibleSources();
+  $('#srcCount').textContent = items.length + (state.query ? ' / ' + state.sources.length : '') + ' 个';
+  if (!state.sources.length) {
+    list.innerHTML = `<article class="glass empty">
+      <svg class="ic"><use href="#i-rss"/></svg>
+      <h3>还没有订阅源</h3>
+      <p>添加一个 UP 主、收藏夹或「稍后再看」，就会得到独立 RSS。</p>
+      <button class="btn primary md" data-act="add-empty"><svg class="ic sm"><use href="#i-plus"/></svg>添加第一个源</button>
+    </article>`;
+    return;
+  }
+  list.innerHTML = items.length
+    ? items.map(sourceCard).join('')
+    : `<article class="glass empty"><svg class="ic"><use href="#i-search"/></svg>
+        <h3>没有匹配的订阅源</h3><p>换个关键词试试，或清空搜索。</p></article>`;
+  $$('.src .seg[data-seg]').forEach(wireSeg);
+}
+function renderEpisodes(id) {
+  const data = state.epCache['data:' + id];
+  if (!data) return '<div class="ep-foot">加载中…</div>';
+  const eps = data.episodes || [];
+  const st = data.stats || {};
+  const sum = eps.reduce((n, e) => n + (e.cached && e.audio_status === 'ready' ? Number(e.size) || 0 : 0), 0);
+  return `<div class="tbl-wrap"><table>
+    <thead><tr><th class="idx">#</th><th>节目</th><th class="r hide-s">时长</th><th class="r hide-s">占用</th><th class="r">状态</th></tr></thead>
+    <tbody>${eps.length ? eps.map((e, i) => `
+      <tr>
+        <td class="idx">${i + 1}</td>
+        <td><span class="ep-name" title="${esc(e.title)}">${esc(e.title)}</span>
+          <span class="ep-sub">${esc(e.bvid)} · ${fmtTime(e.pubdate).slice(0, 10)}</span></td>
+        <td class="r hide-s">${fmtDur(e.duration)}</td>
+        <td class="r hide-s">${e.cached && e.audio_status === 'ready' ? fmtBytes(e.size) : '—'}</td>
+        <td class="r"><span class="badge ${esc(e.audio_status || 'pending')}">${esc(statusName[e.audio_status] || e.audio_status || '待下载')}</span></td>
+      </tr>`).join('') : '<tr><td colspan="5" style="color:var(--faint);padding:18px 8px">暂无节目，手动同步后再刷新</td></tr>'}
+    </tbody></table></div>
+    <div class="ep-foot"><span>共 ${fmtNum(st.episodeCount ?? eps.length)} 集</span><span>·</span>
+      <span>已落盘 ${fmtNum(st.readyCount)}</span><span>·</span><span>待下载 ${fmtNum(st.pendingCount)}</span><span>·</span>
+      <span>合计 ${fmtBytes(sum)}</span>${eps.length >= 500 ? '· 仅显示前 500 集' : ''}</div>`;
+}
+async function loadEpisodes(id) {
+  if (state.epCache['data:' + id]) { paintEpisodes(id); return; }
   try {
-    const keepLimit = readKeep("src-" + id);
-    const r = await api(`/api/sources/${id}`, { method: "PATCH",
-      body: JSON.stringify({ keepLimit }) });
-    $("syncMsg").textContent = "保留设置已保存：" + keepLabel(r.source.keep_limit) +
-      "（RSS 立即生效；增减拉取范围在下次同步/清理时执行）";
-    refresh();
-  } catch (e) { $("syncMsg").textContent = e.message; }
+    const r = await api('/api/sources/' + encodeURIComponent(id) + '/episodes?limit=500');
+    state.epCache['data:' + id] = r;
+    paintEpisodes(id);
+  } catch (e) {
+    state.epCache[id] = '<div class="ep-foot" style="color:var(--err)">加载失败：' + esc(e.message) + '</div>';
+    paintEpisodes(id, true);
+  }
+}
+function paintEpisodes(id, failed) {
+  const html = failed ? (state.epCache[id] || '') : renderEpisodes(id);
+  if (!failed) state.epCache[id] = html;
+  const card = document.querySelector('.src[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"] .ep-body');
+  if (card) card.innerHTML = html;
 }
 
+/* ── settings ── */
 async function checkCookie() {
+  const el = $('#cookieStatus');
+  el.innerHTML = '<span class="skel" style="width:58%"></span>';
   try {
-    const s = await api("/api/cookie/status");
-    $("cookieStatus").innerHTML = !s.set ? "未设置 Cookie（收藏夹/稍后再看需要）"
-      : s.valid ? `<span class="ok">Cookie 有效，账号：${esc(s.uname)}</span>`
-      : s.inconclusive ? "Cookie 已保存，校验被风控拦截，待同步验证"
-      : '<span class="err">Cookie 已失效，请更新</span>';
-  } catch (e) { $("cookieStatus").textContent = "状态检查失败：" + e.message; }
-}
-
-function onTypeChange() {
-  const t = $("newType").value;
-  $("favRow").hidden = t !== "fav";
-  $("newInput").placeholder = t === "up" ? "UID 或 UP 主主页 URL"
-    : t === "fav" ? "收藏夹 ID（或下方拉取列表选择）" : "稍后再看无需输入";
-  $("newInput").disabled = t === "watchlater";
-}
-
-async function loadFavFolders() {
-  try {
-    const { folders } = await api("/api/fav-folders");
-    $("favSelect").innerHTML = folders.map((f) =>
-      `<option value="${esc(f.id)}" data-title="${esc(f.title)}">${esc(f.title)}（${f.count}）</option>`).join("");
-    $("addMsg").textContent = folders.length ? "已拉取，选择后点添加" : "没有收藏夹";
-  } catch (e) { $("addMsg").textContent = e.message; }
-}
-
-async function addSource() {
-  const type = $("newType").value;
-  let input = $("newInput").value.trim();
-  let title = "";
-  if (type === "fav" && $("favSelect").value) {
-    input = $("favSelect").value;
-    title = $("favSelect").selectedOptions[0]?.dataset.title || "";
+    const s = await api('/api/cookie/status');
+    const icon = !s.set ? 'user' : s.valid ? 'check' : 'alert';
+    const color = !s.set ? 'var(--muted)' : s.valid ? 'var(--ok)' : 'var(--err)';
+    const text = !s.set ? '未设置 Cookie（收藏夹 / 稍后再看需要）'
+      : s.valid ? 'Cookie 有效，账号：' + esc(s.uname || '未知')
+      : s.inconclusive ? 'Cookie 已保存，校验被风控拦截，待同步验证'
+      : 'Cookie 已失效，请更新';
+    el.innerHTML = '<svg class="ic sm" style="color:' + color + '"><use href="#i-' + icon + '"/></svg><span>' + text + '</span>';
+  } catch (e) {
+    el.textContent = '状态检查失败：' + e.message;
   }
+}
+async function checkGh() {
+  const el = $('#ghStatus');
+  el.innerHTML = '<span class="skel" style="width:52%"></span>';
   try {
-    const keepLimit = readKeep("new");
-    const r = await api("/api/sources", { method: "POST",
-      body: JSON.stringify({ type, input, title, keepLimit }) });
-    $("addMsg").textContent = (r.sync && r.sync.message) ||
-      "添加成功，请手动点「同步」拉取内容";
-    refresh();
-  } catch (e) { $("addMsg").textContent = e.message; }
+    const s = await api('/api/gh-token/status');
+    el.innerHTML = '<svg class="ic sm" style="color:' + (s.set ? 'var(--ok)' : 'var(--err)') + '">' +
+      '<use href="#i-' + (s.set ? 'check' : 'alert') + '"/></svg><span>' +
+      (s.set ? '已配置，点「同步」可手动触发 Actions' : '未设置：点「同步」不会触发 Actions') + '</span>';
+  } catch (e) {
+    el.textContent = '状态检查失败：' + e.message;
+  }
 }
 
-async function doSync(path) {
-  $("syncMsg").textContent = "正在触发同步…";
+/* ── toasts / modal ── */
+function toast(msg, kind, ms) {
+  const el = document.createElement('div');
+  const icon = kind === 'error' ? 'alert' : kind === 'warn' ? 'alert' : 'check';
+  el.className = 'toast glass' + (kind === 'error' ? ' err' : kind === 'warn' ? ' warn' : '');
+  el.innerHTML = '<svg class="ic sm"><use href="#i-' + icon + '"/></svg><span>' + esc(msg) + '</span>';
+  $('#toasts').appendChild(el);
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 320);
+  }, ms || 2800);
+}
+let confirmResolve = null;
+function askConfirm(title, desc, okText, danger) {
+  return new Promise((resolve) => {
+    $('#confirmTitle').textContent = title;
+    $('#confirmDesc').textContent = desc;
+    const ok = $('#confirmOk');
+    ok.textContent = okText || '确认';
+    ok.className = 'btn ' + (danger === false ? 'primary' : 'danger');
+    $('#confirmModal').hidden = false;
+    confirmResolve = resolve;
+  });
+}
+function closeConfirm(v) {
+  $('#confirmModal').hidden = true;
+  const r = confirmResolve;
+  confirmResolve = null;
+  if (r) r(v);
+}
+function openModal(id) {
+  const m = document.getElementById(id);
+  if (!m) return;
+  m.hidden = false;
+  return m;
+}
+function closeModal(id) {
+  const m = document.getElementById(id);
+  if (m) m.hidden = true;
+}
+
+/* ── views ── */
+function switchView(v) {
+  state.view = v;
+  $$('section.view[data-view]').forEach((el) => { el.hidden = el.dataset.view !== v; });
+  setSeg($('#tabSeg'), v);
+  $$('#dock button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.view === v)));
+  if (v === 'settings') { checkCookie(); checkGh(); }
+  if (v !== 'overview') window.scrollTo({ top: 0, behavior: 'smooth' });
+  requestAnimationFrame(moveAllLenses);
+}
+
+/* ── data ── */
+async function loadAll(quiet) {
   try {
-    const r = await api(path, { method: "POST" });
-    $("syncMsg").textContent = r.message || "已触发同步，约几分钟后点「刷新」";
-  } catch (e) { $("syncMsg").textContent = e.message; }
+    const [stats, sources] = await Promise.all([api('/api/stats'), api('/api/sources')]);
+    state.stats = stats;
+    state.sources = (sources.sources || []);
+    renderStats();
+    renderSources();
+    if (!quiet) $('#loginChip').classList.add('live');
+  } catch (e) {
+    fail(e);
+  }
 }
-function syncAll() { doSync("/api/sync"); }
-function syncOne(id) { doSync(`/api/sources/${id}/sync`); }
-async function checkGhToken() {
+async function enterApp() {
+  $('#auth').hidden = true;
+  $('#app').hidden = false;
+  $('#dock').hidden = false;
+  $('#loginErr').textContent = '';
+  switchView(state.view);
+  requestAnimationFrame(moveAllLenses);
+  await loadAll();
+  checkCookie();
+  checkGh();
+}
+function leaveApp(msg) {
+  state.token = '';
+  sessionStorage.removeItem(LS_TOKEN);
+  $('#app').hidden = true;
+  $('#dock').hidden = true;
+  $('#auth').hidden = false;
+  $('#adminToken').value = '';
+  $('#loginBtn').disabled = false;
+  $('#loginErr').textContent = msg || '';
+}
+function friendly(e) {
+  if (e && e.unauthorized) return '令牌不正确（401 未授权）';
+  const m = String(e && e.message || e);
+  if (/fetch|load failed|network|Failed to fetch/i.test(m)) return '无法连接后台，请从 Worker 域名打开本页';
+  return '登录失败：' + m;
+}
+async function doLogin() {
+  const token = $('#adminToken').value.trim();
+  if (!token) { $('#loginErr').textContent = '请输入 ADMIN_TOKEN'; return; }
+  const btn = $('#loginBtn');
+  btn.disabled = true;
+  $('#loginErr').textContent = '';
+  state.token = token;
   try {
-    const s = await api("/api/gh-token/status");
-    $("ghStatus").innerHTML = s.set
-      ? '<span class="ok">已配置，点「同步」手动触发 Actions</span>'
-      : '<span class="err">未设置：点「同步」无法触发。Fine-grained token 选本仓库，Actions: Read and write</span>';
-  } catch (e) { $("ghStatus").textContent = "状态检查失败：" + e.message; }
+    await api('/api/stats');
+    sessionStorage.setItem(LS_TOKEN, token);
+    state.view = 'overview';
+    await enterApp();
+  } catch (e) {
+    state.token = '';
+    sessionStorage.removeItem(LS_TOKEN);
+    $('#loginErr').textContent = friendly(e);
+  } finally {
+    btn.disabled = false;
+  }
 }
-async function saveGhToken() {
+
+/* ── source actions ── */
+async function sourceAction(ev) {
+  const btn = ev.target.closest('[data-act]');
+  if (!btn) return;
+  const act = btn.dataset.act;
+  const id = btn.dataset.id;
+  if (act === 'add-empty') { openAdd(); return; }
+  const s = state.sources.find((x) => x.id === id);
+  if (!s) return;
+
+  if (act === 'copy') {
+    const val = btn.closest('.src').querySelector('.rssbox input').value;
+    try {
+      await navigator.clipboard.writeText(val);
+      toast('RSS 地址已复制');
+    } catch (e) {
+      const ta = document.createElement('textarea');
+      ta.value = val;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); toast('RSS 地址已复制'); }
+      catch (e2) { toast('复制失败，请手动选择', 'error'); }
+      ta.remove();
+    }
+    return;
+  }
+
+  if (act === 'eps') {
+    if (state.expanded.has(id)) state.expanded.delete(id);
+    else {
+      state.expanded.add(id);
+      if (!state.epCache['data:' + id]) loadEpisodes(id);
+    }
+    renderSources();
+    return;
+  }
+
+  if (act === 'saveKeep') {
+    const card = btn.closest('.src');
+    const seg = card.querySelector('.seg[data-keep]');
+    let v = segValue(seg);
+    if (v === 'custom') {
+      v = Number(card.querySelector('.num').value);
+      if (!Number.isInteger(v) || v < 1 || v > 10000) { toast('保留集数需为 1–10000 的整数', 'error'); return; }
+    }
+    btn.disabled = true;
+    try {
+      await api('/api/sources/' + encodeURIComponent(id), {
+        method: 'PATCH',
+        body: JSON.stringify({ keepLimit: v === 'all' ? 'all' : Number(v) }),
+      });
+      toast('保留策略已更新');
+      loadAll(true);
+    } catch (e) { fail(e); } finally { btn.disabled = false; }
+    return;
+  }
+
+  if (act === 'sync') {
+    btn.classList.add('loading');
+    btn.disabled = true;
+    try {
+      const r = await api('/api/sources/' + encodeURIComponent(id) + '/sync', { method: 'POST' });
+      toast(r.message || '已触发该源的同步');
+    } catch (e) { fail(e); } finally {
+      btn.classList.remove('loading');
+      btn.disabled = false;
+    }
+    return;
+  }
+
+  if (act === 'toggle') {
+    try {
+      await api('/api/sources/' + encodeURIComponent(id), {
+        method: 'PATCH',
+        body: JSON.stringify({ enabled: s.enabled ? 0 : 1 }),
+      });
+      toast(s.enabled ? '已暂停该订阅源' : '已恢复该订阅源');
+      loadAll(true);
+    } catch (e) { fail(e); }
+    return;
+  }
+
+  if (act === 'token') {
+    const ok = await askConfirm('重新生成 RSS Token？',
+      '旧订阅链接会立即失效，需要到播客客户端重新添加。', '重新生成', true);
+    if (!ok) return;
+    try {
+      const r = await api('/api/sources/' + encodeURIComponent(id) + '/rotate-token', { method: 'POST' });
+      toast(r.message || 'RSS Token 已更新，请重新复制订阅链接');
+      loadAll(true);
+    } catch (e) { fail(e); }
+    return;
+  }
+
+  if (act === 'delete') {
+    const ok = await askConfirm('删除「' + s.title + '」？',
+      '会删除该源的节目、音频缓存与数据库记录；播客客户端中的旧链接随即 404。', '删除', true);
+    if (!ok) return;
+    try {
+      await api('/api/sources/' + encodeURIComponent(id), { method: 'DELETE' });
+      state.expanded.delete(id);
+      toast('已删除订阅源');
+      loadAll(true);
+    } catch (e) { fail(e); }
+  }
+}
+
+/* ── add modal ── */
+function applyType(t) {
+  const input = $('#addInput');
+  const wrap = $('#addInputWrap');
+  $('#favWrap').hidden = t !== 'fav';
+  wrap.hidden = t === 'watchlater';
+  if (t === 'up') {
+    $('#addInputLabel').textContent = 'UID 或 UP 主主页 URL';
+    input.placeholder = '例如 2 或 https://space.bilibili.com/2';
+    $('#addHint').textContent = '一个 UP 主 = 一条独立 RSS，多 P 视频按分 P 展开。';
+  } else if (t === 'fav') {
+    $('#addInputLabel').textContent = '收藏夹 URL 或 media_id';
+    input.placeholder = 'https://space.bilibili.com/2/favlist?fid=…';
+    $('#addHint').textContent = '收藏夹需要有效的 B 站 Cookie，且必须是账号自己的收藏夹。';
+  } else {
+    $('#addHint').textContent = '无需填写：同步时读取账号的「稍后再看」列表。';
+  }
+}
+function updateKeepHint() {
+  const v = segValue($('#keepSeg'));
+  $('#keepCustom').hidden = v !== 'custom';
+  if (v === '10') $('#keepHint').textContent = 'RSS 显示最新 10 集，候选抓取 20 集。';
+  else if (v === 'all') $('#keepHint').textContent = '全部拉取：RSS 包含已抓取的所有集数。';
+  else $('#keepHint').textContent = 'RSS 显示最新 ' + ($('#keepCustom').value || 20) + ' 集，候选多抓 10 集。';
+}
+function openAdd() {
+  $('#addMsg').textContent = '';
+  $('#addInput').value = '';
+  $('#favSelect').hidden = true;
+  $('#favSelect').innerHTML = '';
+  setSeg($('#typeSeg'), 'up');
+  setSeg($('#keepSeg'), '10');
+  applyType('up');
+  updateKeepHint();
+  openModal('addModal');
+  setTimeout(() => $('#addInput').focus(), 240);
+}
+async function loadFavFolders() {
+  const btn = $('#loadFavBtn');
+  btn.disabled = true;
+  $('#addMsg').textContent = '';
   try {
-    await api("/api/gh-token", { method: "POST",
-      body: JSON.stringify({ token: $("ghInput").value }) });
-    $("ghInput").value = "";
-    $("ghMsg").textContent = "已加密保存";
-    checkGhToken();
-  } catch (e) { $("ghMsg").textContent = e.message; }
+    const { folders } = await api('/api/fav-folders');
+    if (!folders || !folders.length) { $('#addMsg').textContent = '这个账号没有收藏夹'; return; }
+    $('#favSelect').innerHTML = folders.map((f) =>
+      '<option value="' + esc(f.id) + '" data-title="' + esc(f.title) + '">' + esc(f.title) + ' · ' + (f.count ?? f.media_count ?? 0) + ' 个</option>').join('');
+    $('#favSelect').hidden = false;
+    $('#addMsg').textContent = '已拉取，选择后点「添加」';
+  } catch (e) { $('#addMsg').textContent = e.message; } finally { btn.disabled = false; }
 }
-async function toggleSource(id, enabled) {
-  await api(`/api/sources/${id}`, { method: "PATCH",
-    body: JSON.stringify({ enabled: !!enabled }) }); refresh();
+async function submitAdd() {
+  const type = segValue($('#typeSeg'));
+  let input = $('#addInput').value.trim();
+  const favSel = $('#favSelect');
+  let title = '';
+  if (type === 'fav' && favSel.value) {
+    input = favSel.value;
+    title = (favSel.selectedOptions[0] && favSel.selectedOptions[0].dataset.title) || '';
+  }
+  if (type !== 'watchlater' && !input) {
+    $('#addMsg').textContent = type === 'fav' ? '请填写收藏夹或先拉取列表' : '请填写 UID 或主页链接';
+    return;
+  }
+  const kv = segValue($('#keepSeg'));
+  let keepLimit = kv === 'all' ? 'all' : kv === '10' ? 10 : Number($('#keepCustom').value);
+  if (kv === 'custom' && (!Number.isInteger(keepLimit) || keepLimit < 1 || keepLimit > 10000)) {
+    $('#addMsg').textContent = '自定义集数需为 1–10000';
+    return;
+  }
+  const btn = $('#addSubmit');
+  btn.disabled = true;
+  $('#addMsg').textContent = '';
+  try {
+    const r = await api('/api/sources', {
+      method: 'POST',
+      body: JSON.stringify({ type, input, title, keepLimit }),
+    });
+    closeModal('addModal');
+    toast(r.message || '订阅源已添加，点「同步」开始抓取');
+    switchView('sources');
+    loadAll(true);
+  } catch (e) {
+    $('#addMsg').textContent = e.message;
+  } finally { btn.disabled = false; }
 }
-async function rotateToken(id) {
-  if (!confirm("重新生成后旧 RSS 地址立即失效，确认？")) return;
-  await api(`/api/sources/${id}/rotate-token`, { method: "POST" }); refresh();
-}
-async function deleteSource(id) {
-  if (!confirm("删除该订阅源？仅属于该源的节目与音频会一并删除，共享集保留。")) return;
-  expanded.delete(id);
-  await api(`/api/sources/${id}`, { method: "DELETE" }); refresh();
+
+/* ── settings / global actions ── */
+async function syncAll() {
+  const btn = $('#syncAllBtn');
+  btn.disabled = true;
+  btn.classList.add('loading');
+  try {
+    const r = await api('/api/sync', { method: 'POST' });
+    toast(r.message || '已触发 GitHub Actions 同步', 'ok', 4200);
+  } catch (e) { fail(e); } finally {
+    btn.disabled = false;
+    btn.classList.remove('loading');
+  }
 }
 async function saveCookie() {
+  const v = $('#cookieInput').value.trim();
+  if (!v) { toast('请先粘贴 Cookie', 'error'); return; }
+  const btn = $('#saveCookieBtn');
+  btn.disabled = true;
+  $('#cookieMsg').textContent = '校验并加密中…';
   try {
-    const r = await api("/api/cookie", { method: "POST",
-      body: JSON.stringify({ cookie: $("cookieInput").value }) });
-    $("cookieInput").value = "";
-    $("cookieMsg").textContent = r.warning || ("已保存，账号：" + r.uname);
-    refresh();
-  } catch (e) { $("cookieMsg").textContent = e.message; }
+    const r = await api('/api/cookie', { method: 'POST', body: JSON.stringify({ cookie: v }) });
+    $('#cookieMsg').textContent = r.warning || (r.uname ? '已保存 · ' + r.uname : '已保存');
+    $('#cookieInput').value = '';
+    toast(r.message || 'Cookie 已加密保存');
+    checkCookie();
+  } catch (e) {
+    $('#cookieMsg').textContent = '';
+    fail(e);
+  } finally { btn.disabled = false; }
 }
-async function copyText(text) {
-  await navigator.clipboard.writeText(text);
-  $("syncMsg").textContent = "RSS 地址已复制";
+async function saveGh() {
+  const v = $('#ghInput').value.trim();
+  if (!v) { toast('请填写 GitHub Token', 'error'); return; }
+  const btn = $('#saveGhBtn');
+  btn.disabled = true;
+  $('#ghMsg').textContent = '保存中…';
+  try {
+    const r = await api('/api/gh-token', { method: 'POST', body: JSON.stringify({ token: v }) });
+    $('#ghMsg').textContent = '已加密保存';
+    $('#ghInput').value = '';
+    toast(r.message || 'GitHub Token 已保存');
+    checkGh();
+  } catch (e) {
+    $('#ghMsg').textContent = '';
+    fail(e);
+  } finally { btn.disabled = false; }
 }
 
-if (token) { $("adminToken").value = token; login(); }
+/* ── wiring ── */
+$('#loginBtn').addEventListener('click', doLogin);
+$('#adminToken').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
+$('#refreshBtn').addEventListener('click', async () => {
+  const b = $('#refreshBtn');
+  b.classList.add('loading');
+  await loadAll();
+  b.classList.remove('loading');
+  toast('数据已刷新', 'ok', 1400);
+});
+$('#tabSeg').addEventListener('segchange', (e) => switchView(e.detail.value));
+$('#dock').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-view]');
+  if (b) switchView(b.dataset.view);
+});
+$('#addBtn').addEventListener('click', openAdd);
+$('#searchInput').addEventListener('input', (e) => {
+  state.query = e.target.value;
+  renderSources();
+});
+$('#sourceList').addEventListener('click', sourceAction);
+$('#sourceList').addEventListener('segchange', (e) => {
+  const seg = e.target.closest('.seg[data-keep]');
+  if (!seg) return;
+  const num = seg.parentElement.querySelector('.num');
+  if (num) num.hidden = e.detail.value !== 'custom';
+  if (e.detail.value === 'custom') num.focus();
+});
+$('#typeSeg').addEventListener('segchange', (e) => applyType(e.detail.value));
+$('#keepSeg').addEventListener('segchange', updateKeepHint);
+$('#keepCustom').addEventListener('input', updateKeepHint);
+$('#loadFavBtn').addEventListener('click', loadFavFolders);
+$('#addSubmit').addEventListener('click', submitAdd);
+$('#addInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitAdd(); });
+$('#syncAllBtn').addEventListener('click', syncAll);
+$('#saveCookieBtn').addEventListener('click', saveCookie);
+$('#saveGhBtn').addEventListener('click', saveGh);
+$('#logoutBtn').addEventListener('click', async () => {
+  const ok = await askConfirm('退出登录？', '只会清掉本标签页里的令牌，后台数据不受影响。', '退出', false);
+  if (ok) leaveApp('');
+});
+$('#confirmOk').addEventListener('click', () => closeConfirm(true));
+$('#confirmCancel').addEventListener('click', () => closeConfirm(false));
+$$('[data-close]').forEach((b) => b.addEventListener('click', () => closeModal(b.dataset.close)));
+$$('.backdrop').forEach((b) => b.addEventListener('click', (e) => {
+  if (e.target !== b) return;
+  if (b.id === 'confirmModal') closeConfirm(false); else b.hidden = true;
+}));
+addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!$('#confirmModal').hidden) closeConfirm(false);
+  else $$('.backdrop').forEach((b) => { if (b.id !== 'confirmModal') b.hidden = true; });
+});
+/* keep clear glass alive: specular highlight follows the pointer */
+let sheenRaf = 0;
+addEventListener('pointermove', (e) => {
+  const el = e.target.closest && e.target.closest('.glass');
+  if (!el || sheenRaf) return;
+  const x = e.clientX, y = e.clientY;
+  sheenRaf = requestAnimationFrame(() => {
+    sheenRaf = 0;
+    const r = el.getBoundingClientRect();
+    el.style.setProperty('--mx', ((x - r.left) / r.width * 100).toFixed(1) + '%');
+    el.style.setProperty('--my', ((y - r.top) / r.height * 100).toFixed(1) + '%');
+  });
+}, { passive: true });
+
+/* ── boot ── */
+$('#dock').hidden = true;
+$$('[data-seg]').forEach(wireSeg);
+renderStats();
+if (state.token) {
+  $('#adminToken').value = state.token;
+  doLogin();
+}
+})();
 </script>
 </body>
 </html>
