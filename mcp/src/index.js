@@ -24,12 +24,12 @@ const TOOLS = [
   { name: "gh_token_status", description: "GitHub Token 是否已设置", inputSchema: { type: "object", properties: {} } },
   { name: "list_fav_folders", description: "列出账号收藏夹（需 Cookie 有效；Worker 出口可能被 B 站风控拦截）", inputSchema: { type: "object", properties: {} } },
   { name: "get_rss_url", description: "取某订阅源的私人 RSS 链接（含 token，勿外传）", inputSchema: { type: "object", properties: { source_id: { type: "string" } }, required: ["source_id"] } },
-  { name: "add_source", description: "添加订阅源（type: up/fav/watchlater；input: UID/主页URL/收藏夹URL或media_id；keep_limit: 数字或 'all'，默认10）。添加后不自动同步", inputSchema: { type: "object", properties: { type: { type: "string", enum: ["up", "fav", "watchlater"] }, input: { type: "string" }, title: { type: "string" }, keep_limit: {} }, required: ["type"] } },
+  { name: "add_source", description: "添加订阅源（type: up/fav/watchlater；input: UID/主页URL/收藏夹URL或media_id；keep_limit: 数字或 'all'，默认10）。添加后不自动同步。加源后如需拉取再调用 sync_source 提交同步；提交后不要等待 Action 运行完成（耗时长），直接用 get_rss_url 取链接给用户即可", inputSchema: { type: "object", properties: { type: { type: "string", enum: ["up", "fav", "watchlater"] }, input: { type: "string" }, title: { type: "string" }, keep_limit: {} }, required: ["type"] } },
   { name: "set_keep_limit", description: "设置某源保留集数（数字或 'all' 全部拉取）", inputSchema: { type: "object", properties: { source_id: { type: "string" }, keep_limit: {} }, required: ["source_id", "keep_limit"] } },
   { name: "pause_source", description: "暂停某订阅源（同步时跳过）", inputSchema: { type: "object", properties: { source_id: { type: "string" } }, required: ["source_id"] } },
   { name: "resume_source", description: "恢复某订阅源", inputSchema: { type: "object", properties: { source_id: { type: "string" } }, required: ["source_id"] } },
-  { name: "sync_source", description: "手动触发同步（GitHub Actions，10 分钟冷却）", inputSchema: { type: "object", properties: { source_id: { type: "string" } }, required: ["source_id"] } },
-  { name: "sync_all", description: "手动触发全部源同步（GitHub Actions，10 分钟冷却）", inputSchema: { type: "object", properties: {} } },
+  { name: "sync_source", description: "手动触发同步（GitHub Actions，10 分钟冷却）。提交成功后不要等待 Action 运行完成（耗时长），直接用 get_rss_url 取 RSS 订阅链接给用户即可", inputSchema: { type: "object", properties: { source_id: { type: "string" } }, required: ["source_id"] } },
+  { name: "sync_all", description: "手动触发全部源同步（GitHub Actions，10 分钟冷却）。提交成功后不要等待 Action 运行完成（耗时长），直接把相关源的 RSS 订阅链接（get_rss_url）给用户即可", inputSchema: { type: "object", properties: {} } },
 ];
 
 function timingSafeEqual(a, b) {
@@ -84,7 +84,7 @@ async function callTool(env, name, args = {}) {
         type: args.type, input: args.input ?? "", title: args.title,
         keepLimit: args.keep_limit === undefined ? 10 : args.keep_limit,
       });
-      return { ...d, source: d.source ? maskSource(d.source) : d.source };
+      return { ...d, source: d.source ? maskSource(d.source) : d.source, note: "添加后不自动同步。如已提交同步，不要等待 Action 运行完成（耗时长），直接用 get_rss_url 取 RSS 订阅链接给用户即可。" };
     }
     case "set_keep_limit": {
       const d = await api(env, "PATCH", `/api/sources/${encodeURIComponent(args.source_id)}`, { keepLimit: args.keep_limit });
@@ -98,7 +98,8 @@ async function callTool(env, name, args = {}) {
       const cd = checkCooldown("sync");
       if (!cd.ok) throw new Error(`同步冷却中，请 ${cd.retryAfterSeconds} 秒后再试（10 分钟内只允许触发一次）`);
       const path = name === "sync_all" ? "/api/sync" : `/api/sources/${encodeURIComponent(args.source_id)}/sync`;
-      return api(env, "POST", path);
+      const d = await api(env, "POST", path);
+      return { ...d, note: "同步已提交。不要等待 Action 运行完成（耗时长），直接用 get_rss_url 取 RSS 订阅链接给用户即可，节目会在后台陆续落盘。" };
     }
     default: throw new Error(`未知工具: ${name}`);
   }
