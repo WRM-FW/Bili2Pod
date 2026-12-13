@@ -4,285 +4,194 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bili2Pod — B 站私人播客</title>
-<link rel="icon" type="image/jpeg" href="/favicon.jpg">
-<link rel="apple-touch-icon" href="/apple-touch-icon.jpg">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1">
+<link rel="icon" type="image/jpeg" href="/favicon.jpg?v=2">
+<link rel="apple-touch-icon" href="/apple-touch-icon.jpg?v=2">
 <style>
-  :root{
-    --bg:#f4f6f8; --surface:#fff; --surface2:#edf1f5; --surface3:#e3e9f0;
-    --text:#14181f; --muted:#66707e; --border:#dde3ea;
-    --accent:#0099cc; --accent-dark:#007ca6; --accent-soft:#e1f3fa;
-    --pink:#fb7299; --pink-soft:#fdeaf0;
-    --ok:#148a4c; --ok-soft:#e2f4e9; --err:#cf3434; --err-soft:#fbe7e7;
-    --warn:#b06f00; --warn-soft:#fdf0d7;
-    --shadow:0 1px 2px rgba(16,24,40,.05),0 10px 28px -14px rgba(16,24,40,.18);
-    --radius:16px;
-  }
-  html[data-theme="dark"]{
-    --bg:#0e1014; --surface:#171a20; --surface2:#1f232c; --surface3:#292f3a;
-    --text:#edf1f6; --muted:#98a2b1; --border:#2a303b;
-    --accent:#2cb6e8; --accent-dark:#2cb6e8; --accent-soft:#12303e;
-    --pink-soft:#3a1f2a; --ok-soft:#123324; --err-soft:#3a1d1d; --warn-soft:#38300f;
-    --shadow:0 1px 2px rgba(0,0,0,.4),0 12px 30px -14px rgba(0,0,0,.65);
-  }
-  *{box-sizing:border-box}
-  body{margin:0;background:
-      radial-gradient(900px 380px at 85% -80px,color-mix(in srgb,var(--accent) 14%,transparent),transparent 60%),
-      radial-gradient(700px 340px at -10% 120px,color-mix(in srgb,var(--pink) 10%,transparent),transparent 60%),
-      var(--bg);
-    color:var(--text);font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
-    line-height:1.55;-webkit-font-smoothing:antialiased}
-  a{color:var(--accent)}
-  .wrap{max-width:1120px;margin:0 auto;padding:0 20px 64px}
-  header.top{position:sticky;top:0;z-index:20;backdrop-filter:blur(12px);
-    background:color-mix(in srgb,var(--bg) 80%,transparent);border-bottom:1px solid var(--border)}
-  .top-in{max-width:1120px;margin:0 auto;padding:11px 20px;display:flex;align-items:center;gap:12px}
-  .logo{width:38px;height:38px;border-radius:10px;object-fit:cover;box-shadow:var(--shadow)}
-  .brand{font-weight:750;font-size:17px;letter-spacing:.2px;line-height:1.15}
-  .brand small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
-  .badge{font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--border);
-    background:var(--surface);color:var(--muted);white-space:nowrap}
-  .badge b{color:var(--ok);font-weight:600}
-  .spacer{flex:1}
-  .icon-btn{width:38px;height:38px;border-radius:10px;border:1px solid var(--border);
-    background:var(--surface);color:var(--text);cursor:pointer;font-size:16px;line-height:1}
-  .hero{padding:38px 0 4px;display:flex;gap:20px;align-items:flex-end;flex-wrap:wrap}
-  .hero h1{font-size:clamp(27px,4.6vw,40px);line-height:1.14;margin:0;letter-spacing:-.5px}
-  .hero h1 .grad{background:linear-gradient(90deg,var(--accent),var(--pink));
-    -webkit-background-clip:text;background-clip:text;color:transparent}
-  .hero p{margin:10px 0 0;color:var(--muted);font-size:15px;max-width:620px}
-  .hero-actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-  .specs{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:24px 0 6px}
-  .spec{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
-    padding:15px 17px;box-shadow:var(--shadow);min-width:0}
-  .spec .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.09em}
-  .spec .v{font-size:23px;font-weight:750;margin-top:2px;word-break:break-all;line-height:1.2}
-  .spec .s{font-size:12px;color:var(--muted);margin-top:2px}
-  .bar{height:6px;border-radius:99px;background:var(--surface3);overflow:hidden;margin-top:9px}
-  .bar>i{display:block;height:100%;border-radius:99px;
-    background:linear-gradient(90deg,var(--accent),var(--pink))}
-  @media(max-width:820px){.specs{grid-template-columns:repeat(2,1fr)}
-    .hero-actions{margin-left:0}}
-  section{margin-top:34px}
-  section>h2{font-size:20px;margin:0 0 4px;letter-spacing:-.2px}
-  section>.sub{color:var(--muted);font-size:14px;margin:0 0 14px}
-  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
-    box-shadow:var(--shadow);padding:18px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
-  .feat h3{margin:0 0 6px;font-size:15px}
-  .feat p{margin:0;color:var(--muted);font-size:14px}
-  .feat .tag{display:inline-block;font-size:11px;color:var(--accent);border:1px solid var(--border);
-    padding:1px 8px;border-radius:999px;margin-top:10px;background:var(--accent-soft)}
-  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-  input,select,textarea{font:inherit;color:var(--text);background:var(--surface);
-    border:1px solid var(--border);border-radius:10px;padding:9px 12px;outline:none;min-width:0}
-  input:focus,select:focus,textarea:focus{border-color:var(--accent);
-    box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
-  input[type=number]{width:92px}
-  textarea{width:100%;resize:vertical}
-  button{font:inherit;cursor:pointer;border-radius:10px;padding:9px 14px;
-    border:1px solid var(--border);background:var(--surface);color:var(--text);
-    transition:border-color .15s,background .15s}
-  button:hover{border-color:var(--accent)}
-  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:650}
-  button.primary:hover{background:var(--accent-dark)}
-  button.danger{color:var(--err)}
-  button.danger:hover{border-color:var(--err);background:var(--err-soft)}
-  button.small{padding:6px 11px;font-size:13px;border-radius:8px}
-  button:disabled{opacity:.55;cursor:default}
-  .muted{color:var(--muted);font-size:13px}
-  .err{color:var(--err)} .ok{color:var(--ok)}
-  code{font-size:12px;word-break:break-all;background:var(--surface2);
-    padding:7px 9px;border-radius:8px}
-  label.fld{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}
-  /* 订阅源卡片 */
-  .src-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
-    box-shadow:var(--shadow);padding:16px 18px;margin-bottom:12px}
-  .src-top{display:flex;gap:14px;align-items:flex-start}
-  .src-cover{width:54px;height:54px;border-radius:13px;object-fit:cover;background:var(--surface2);
-    flex:none;box-shadow:var(--shadow)}
-  .src-main{flex:1;min-width:0}
-  .src-title{font-weight:700;font-size:17px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-  .src-meta{font-size:12.5px;color:var(--muted);word-break:break-all;margin-top:2px}
-  .pill{display:inline-block;font-size:11.5px;padding:2px 9px;border-radius:999px;
-    border:1px solid var(--border);background:var(--surface2);white-space:nowrap;font-weight:550}
-  .pill.on{color:var(--ok);background:var(--ok-soft);border-color:transparent}
-  .pill.off{color:var(--warn);background:var(--warn-soft);border-color:transparent}
-  .pill.keep{color:var(--accent-dark);background:var(--accent-soft);border-color:transparent}
-  .src-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex:none}
-  .src-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--border);
-    border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-top:14px}
-  .src-stats>div{background:var(--surface2);padding:10px 14px;min-width:0}
-  .src-stats .k{font-size:11px;color:var(--muted);letter-spacing:.06em}
-  .src-stats .v{font-size:18px;font-weight:720;line-height:1.25}
-  .src-stats .v small{font-size:12px;color:var(--muted);font-weight:500}
-  .src-share{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:12px;color:var(--muted)}
-  .src-share .bar{flex:1;margin-top:0}
-  .src-rss{display:flex;gap:8px;align-items:center;margin-top:12px}
-  .src-rss code{flex:1;min-width:0}
-  .src-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px;
-    padding-top:12px;border-top:1px dashed var(--border)}
-  .src-tools .grow{flex:1}
-  .keep-ctl{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted)}
-  .keep-ctl select,.keep-ctl input{padding:6px 9px;font-size:13px;border-radius:8px}
-  /* 每集列表 */
-  .ep-list{margin-top:12px;border:1px solid var(--border);border-radius:12px;overflow:hidden}
-  .ep-head,.ep-row{display:grid;grid-template-columns:38px 1fr 76px 92px 86px;gap:10px;
-    align-items:center;padding:8px 14px;font-size:13.5px}
-  .ep-head{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;
-    background:var(--surface2);border-bottom:1px solid var(--border)}
-  .ep-row{border-bottom:1px solid var(--border)}
-  .ep-row:last-child{border-bottom:none}
-  .ep-row:hover{background:var(--surface2)}
-  .ep-idx{color:var(--muted);font-variant-numeric:tabular-nums}
-  .ep-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
-  .ep-sub{font-size:11.5px;color:var(--muted);font-weight:400;white-space:nowrap;
-    overflow:hidden;text-overflow:ellipsis}
-  .ep-num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .st{font-size:11.5px;padding:2px 8px;border-radius:999px;white-space:nowrap;text-align:center}
-  .st.ready{color:var(--ok);background:var(--ok-soft)}
-  .st.pending,.st.downloading{color:var(--warn);background:var(--warn-soft)}
-  .st.failed,.st.expired{color:var(--err);background:var(--err-soft)}
-  .ep-foot{padding:9px 14px;font-size:12.5px;color:var(--muted);background:var(--surface2)}
-  @media(max-width:760px){
-    .gpl-badge{display:none}
-    .brand small{white-space:nowrap}
-    .src-top{flex-wrap:wrap}
-    .src-actions{justify-content:flex-start;width:100%}
-    .src-stats{grid-template-columns:repeat(2,1fr)}
-    .ep-head{display:none}
-    .ep-row{grid-template-columns:30px 1fr 84px}
-    .ep-row .hide-m{display:none}
-    .src-rss{flex-wrap:wrap}.src-rss code{flex-basis:100%}
-  }
-  footer{margin-top:48px;color:var(--muted);font-size:13px;border-top:1px solid var(--border);
-    padding-top:18px;display:flex;gap:14px;flex-wrap:wrap}
+:root{--bg:#edf0f3;--tile:#fbfcfd;--border:#dde4eb;--text:#15222e;--muted:#74828f;--hero:#15222e;--hero-text:#eaf1f7;--hero-muted:#93a9bc;--input:#fff;--accent:#1d3f5e;--ok:#3f7d6b;--ok-soft:#e2f0ea;--warn:#a87c2a;--warn-soft:#f7ecd4;--err:#c0392b;--err-soft:#fbe7e7;--sync1:#d9e6f2;--sync2:#eef2f6}
+html[data-theme="dark"]{--bg:#0d141c;--tile:#16212d;--border:#263646;--text:#eaf1f7;--muted:#93a9bc;--hero:#0a1119;--input:#0f1924;--accent:#5b8fc4;--ok-soft:#16352b;--warn-soft:#3a2f14;--err-soft:#3a1d1d;--sync1:#1d3f5e;--sync2:#16212d}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+body{font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.55;-webkit-font-smoothing:antialiased}
+main{max-width:1140px;margin:auto;padding:30px 24px 64px}
+.top{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+.logo{width:44px;height:44px;border-radius:13px;object-fit:cover;flex:none}
+.top b{font-size:19px}.top small{display:block;color:var(--muted);font-size:12px}
+.sp{flex:1}
+.badge{font-size:12px;padding:5px 11px;border-radius:999px;border:1px solid var(--border);background:var(--tile);color:var(--muted);white-space:nowrap}
+.badge b{color:var(--ok)}
+.btn,button{font:inherit;border:1px solid var(--border);background:var(--tile);color:var(--text);border-radius:999px;padding:10px 18px;cursor:pointer;font-size:14px;white-space:nowrap}
+button:hover{border-color:var(--accent)}
+button.dark,button.primary{background:var(--hero);color:#fff;border-color:var(--hero);font-weight:650}
+html[data-theme="dark"] button.dark,html[data-theme="dark"] button.primary{background:var(--accent);border-color:var(--accent)}
+button.small{padding:7px 13px;font-size:13px}
+button.danger{color:var(--err)}
+button:disabled{opacity:.55;cursor:default}
+.bento{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:minmax(118px,auto);gap:14px}
+.tile{background:var(--tile);border:1px solid var(--border);border-radius:24px;padding:24px;min-width:0}
+.hero{grid-column:span 2;grid-row:span 2;background:var(--hero);color:var(--hero-text);border-color:var(--hero);display:flex;flex-direction:column}
+.hero small{color:var(--hero-muted);letter-spacing:.14em;font-size:12px}
+.hero .big{font-size:88px;font-weight:800;letter-spacing:-.04em;line-height:1;margin:14px 0 4px}
+.hero .big span{font-size:26px;color:var(--hero-muted);font-weight:600}
+.hero p{color:var(--hero-muted);font-size:14px}
+.meter{height:8px;background:#1e3a55;border-radius:99px;margin-top:auto;overflow:hidden}
+.meter i{display:block;height:100%;background:linear-gradient(90deg,#5b8fc4,#b9c9d6);border-radius:99px}
+.hero .cap{display:flex;justify-content:space-between;font-size:12px;color:var(--hero-muted);margin-top:10px}
+.stat small{color:var(--muted)}.stat b{display:block;font-size:46px;letter-spacing:-.03em;margin-top:8px;line-height:1.1}
+.stat span{font-size:13px;color:var(--muted)}
+.sync-tile{background:linear-gradient(140deg,var(--sync1),var(--sync2));display:flex;flex-direction:column;justify-content:space-between;gap:12px}
+.sync-tile b{font-size:21px;line-height:1.35}.sync-tile p{font-size:13px;color:var(--muted);margin-top:8px}
+.src{grid-column:span 2}
+.head{display:flex;gap:12px;align-items:center}
+.av{width:46px;height:46px;border-radius:14px;object-fit:cover;flex:0 0 46px;background:#d9e6f2}
+.head h3{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.head small{color:var(--muted);display:block;margin-top:2px;font-size:12.5px;word-break:break-all}
+.pill{margin-left:auto;background:var(--bg);border:1px solid var(--border);border-radius:999px;padding:5px 11px;font-size:12px;white-space:nowrap;color:var(--muted)}
+.pill.on{color:var(--ok);background:var(--ok-soft);border-color:transparent}
+.pill.off{color:var(--warn);background:var(--warn-soft);border-color:transparent}
+.figures{display:flex;align-items:baseline;gap:22px;margin:20px 0 4px;flex-wrap:wrap}
+.figures div b{font-size:27px;white-space:nowrap;letter-spacing:-.02em}
+.figures div small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.share{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:12px;color:var(--muted)}
+.share .bar{flex:1;height:6px;border-radius:99px;background:var(--border);overflow:hidden}
+.share .bar i{display:block;height:100%;background:linear-gradient(90deg,#5b8fc4,#b9c9d6)}
+.rss{display:flex;gap:8px;margin-top:16px}
+.rss input{flex:1;min-width:0;border:1px solid var(--border);background:var(--input);color:var(--muted);border-radius:999px;padding:10px 15px;font-size:12px}
+.row{display:flex;gap:8px;align-items:center;margin-top:14px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.row .grow{flex:1}
+select,input,textarea{font:inherit;color:var(--text);background:var(--input);border:1px solid var(--border);outline:none;min-width:0}
+select{border-radius:999px;padding:8px 12px;font-size:13px}
+input[type=number]{width:84px;border-radius:999px;padding:8px 12px}
+.ep-wrap{margin-top:16px;border-top:1px solid var(--border);padding-top:13px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:8px 2px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.r{text-align:right;white-space:nowrap}
+.ep-title{font-weight:550}.ep-sub{display:block;color:var(--muted);font-size:11.5px;font-weight:400}
+.st{font-size:11.5px;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.st.ready{color:var(--ok);background:var(--ok-soft)}
+.st.pending,.st.downloading{color:var(--warn);background:var(--warn-soft)}
+.st.failed,.st.expired{color:var(--err);background:var(--err-soft)}
+.ep-foot{padding:9px 2px;font-size:12.5px;color:var(--muted)}
+.add{grid-column:span 2}.set{grid-column:span 2}
+.add h3,.set h3{font-size:17px;margin-bottom:16px}
+.form{display:grid;grid-template-columns:130px 1fr;gap:10px}
+.form input,.form select{width:100%;border-radius:12px;padding:12px}
+.form .full{grid-column:1/-1}
+.note{font-size:12.5px;color:var(--muted);margin-top:10px}
+.setrow{padding:14px 0;border-bottom:1px solid var(--border)}
+.setrow:last-child{border:0;padding-bottom:0}
+.setrow b{font-size:15px}.setrow small{display:block;color:var(--muted);margin-top:3px;font-size:12.5px}
+.setrow textarea{width:100%;border-radius:12px;padding:11px;margin-top:10px;resize:vertical}
+.setrow .row{margin-top:10px}
+.setrow input[type=password]{flex:1;border-radius:999px;padding:10px 15px}
+.login{grid-column:span 4}
+.login .row{margin-top:0}
+.login input{flex:1;border-radius:999px;padding:12px 16px}
+.muted{color:var(--muted);font-size:13px}.err{color:var(--err)}.ok{color:var(--ok)}
+#syncMsg{margin:14px 2px 0;min-height:20px}
+footer{margin-top:36px;color:var(--muted);font-size:13px;display:flex;gap:14px;flex-wrap:wrap}
+@media(max-width:760px){
+  main{padding:20px 14px 48px}
+  .bento{grid-template-columns:1fr 1fr;gap:11px}
+  .hero{grid-column:span 2}.hero .big{font-size:64px}
+  .src,.add,.set,.login{grid-column:span 2}
+  .tile{padding:19px;border-radius:20px}
+  .stat b{font-size:36px}
+  .hide-m{display:none}
+  .form{grid-template-columns:110px 1fr}
+  .figures{gap:16px}.figures div b{font-size:23px}
+  td.hide-m,th.hide-m{display:none}
+}
 </style>
 </head>
 <body>
-<header class="top">
-  <div class="top-in">
-    <img class="logo" src="/favicon.jpg" alt="Bili2Pod">
-    <div class="brand">Bili2Pod<small>B 站私人播客 · 管理后台</small></div>
-    <span class="badge" id="statusBadge">未登录</span>
-    <div class="spacer"></div>
-    <span class="badge gpl-badge">免费开源 · <b>GPL-3.0</b></span>
-    <button class="icon-btn" id="themeBtn" title="切换浅色/深色" onclick="toggleTheme()">◐</button>
+<main>
+  <div class="top">
+    <img class="logo" src="/logo.svg?v=1" style="background:#d9e6f2;padding:7px" alt="Bili2Pod">
+    <div><b>Bili2Pod</b><small>把 B 站装进苹果播客里听</small></div>
+    <div class="sp"></div>
+    <span class="badge hide-m" id="statusBadge">未登录</span>
+    <span class="badge hide-m">免费开源 · GPL-3.0</span>
+    <button class="btn" onclick="toggleTheme()" title="切换浅色/深色">◐</button>
   </div>
-</header>
 
-<div class="wrap">
-  <div class="hero">
-    <div>
-      <h1>把 B 站装进<span class="grad">苹果播客</span>里听。</h1>
-      <p>UP 主、收藏夹、稍后再看，各自生成一条私人 RSS。同步只由你手动启动，音频落盘保留 30 天。</p>
-    </div>
-    <div class="hero-actions" id="heroActions" hidden>
-      <button class="primary" onclick="syncAll()">立即同步全部</button>
-      <button onclick="refresh()">刷新数据</button>
-    </div>
-  </div>
-  <p id="syncMsg" class="muted" style="margin:8px 0 0"></p>
-
-  <div id="login" class="card" style="margin-top:22px">
+  <div id="login" class="tile login">
     <div class="row">
-      <input id="adminToken" type="password" placeholder="ADMIN_TOKEN" style="flex:1;min-width:200px">
+      <input id="adminToken" type="password" placeholder="ADMIN_TOKEN">
       <button class="primary" onclick="login()">登录后台</button>
     </div>
-    <p class="muted" style="margin-bottom:0">令牌只存在本页 sessionStorage，关标签页即失效。</p>
+    <p class="note">令牌只存在本页 sessionStorage，关标签页即失效。</p>
     <p id="loginErr" class="err"></p>
   </div>
 
-  <div id="main" hidden>
-    <div class="specs" id="specs"></div>
-
-    <section>
-      <h2>订阅源</h2>
-      <p class="sub">每条源一条独立 RSS，保留集数可自定（默认 10 集，可全部拉取或自定义）。复制 RSS 到 Apple Podcasts「通过 URL 添加节目」即可订阅；添加后需手动点「同步」拉取。</p>
-      <div id="sources"></div>
-
-      <div class="card">
-        <h3 style="margin-top:0">添加订阅源</h3>
-        <div class="row" style="align-items:flex-end">
-          <label class="fld">类型
-            <select id="newType" onchange="onTypeChange()">
-              <option value="up">UP 主</option>
-              <option value="fav">收藏夹</option>
-              <option value="watchlater">稍后再看</option>
-            </select></label>
-          <label class="fld" style="flex:1;min-width:200px">UID / 收藏夹 ID
-            <input id="newInput" placeholder="UID 或 UP 主主页 URL"></label>
-          <label class="fld">保留集数
-            <select id="newKeep" onchange="onKeepChange('new')">
-              <option value="10" selected>最新 10 集</option>
-              <option value="all">全部拉取</option>
-              <option value="custom">自定义…</option>
-            </select></label>
-          <label class="fld" id="newKeepCustomWrap" hidden>自定义集数
-            <input id="newKeepCustom" type="number" min="1" max="10000" value="20"></label>
-          <button class="primary" onclick="addSource()">添加</button>
-        </div>
-        <div class="row" id="favRow" hidden style="margin-top:10px">
-          <button onclick="loadFavFolders()">拉取我的收藏夹列表</button>
-          <select id="favSelect" style="flex:1"></select>
-        </div>
-        <p id="addMsg" class="muted" style="margin-bottom:0"></p>
+  <section class="bento" id="main" hidden>
+    <article class="tile hero" id="heroTile"></article>
+    <article class="tile stat" id="statSources"></article>
+    <article class="tile sync-tile">
+      <div><b>手动同步</b><p id="syncInfo">同步只由你手动启动，添加源不会自动触发。</p></div>
+      <div class="row" style="margin-top:0">
+        <button class="dark" onclick="syncAll()">立即同步全部</button>
+        <button onclick="refresh()">刷新</button>
       </div>
-    </section>
+    </article>
+    <article class="tile stat" id="statReady"></article>
+    <article class="tile stat"><small>保留策略</small><b style="font-size:30px;padding-top:10px">30 天</b><span>超 9 GB 淘汰最旧</span></article>
 
-    <section>
-      <h2>它是怎么工作的</h2>
-      <p class="sub">抓取、存储、播放三层分离，全部跑在免费额度内。</p>
-      <div class="grid">
-        <div class="card feat"><h3>手动同步</h3>
-          <p>点「同步」才触发 GitHub Actions 抓取下载，不自动运行，节奏由你控制。</p>
-          <span class="tag">Actions 抓取</span></div>
-        <div class="card feat"><h3>音频落盘 30 天</h3>
-          <p>音频存入 Cloudflare R2，原视频删除或同步失败也不会提前消失；超 9GB 最旧优先淘汰。</p>
-          <span class="tag">R2 存储</span></div>
-        <div class="card feat"><h3>私人 RSS</h3>
-          <p>每条源独立随机 token，保留集数自定，简介附原视频链接。</p>
-          <span class="tag">Apple Podcasts</span></div>
-        <div class="card feat"><h3>免费、开源、无账号</h3>
-          <p>代码公开，GPL-3.0 协议。没有广告、没有付费墙，数据只在你自己的账号里。</p>
-          <span class="tag">GPL-3.0</span></div>
+    <div id="sources" style="display:contents"></div>
+
+    <article class="tile add">
+      <h3>添加订阅源</h3>
+      <div class="form">
+        <select id="newType" onchange="onTypeChange()">
+          <option value="up">UP 主</option>
+          <option value="fav">收藏夹</option>
+          <option value="watchlater">稍后再看</option>
+        </select>
+        <input id="newInput" placeholder="UID 或 UP 主主页 URL">
+        <select id="newKeep" onchange="onKeepChange('new')">
+          <option value="10" selected>最新 10 集</option>
+          <option value="all">全部拉取</option>
+          <option value="custom">自定义个数</option>
+        </select>
+        <input id="newKeepCustom" type="number" min="1" max="10000" value="20" hidden>
+        <button class="dark full" style="white-space:nowrap" onclick="addSource()">添加</button>
       </div>
-    </section>
-
-    <section>
-      <h2>B 站 Cookie</h2>
-      <p class="sub">收藏夹与稍后再看需要登录态。Cookie 加密存 D1，不回显、不进日志与 RSS；同步抓取以 GitHub Actions Secret 为准。</p>
-      <div class="card">
-        <p id="cookieStatus" class="muted" style="margin-top:0">检查中…</p>
-        <textarea id="cookieInput" rows="3"
-          placeholder="粘贴 B 站 Cookie（浏览器登录 bilibili.com 后从开发者工具复制，需含 SESSDATA）"></textarea>
-        <div class="row" style="margin-top:8px">
-          <button class="primary" onclick="saveCookie()">校验并保存</button>
-          <span class="muted">AES-GCM 加密存储。</span>
-        </div>
-        <p id="cookieMsg" class="muted"></p>
+      <div class="row" id="favRow" hidden>
+        <button class="small" onclick="loadFavFolders()">拉取我的收藏夹列表</button>
+        <select id="favSelect" style="flex:1"></select>
       </div>
-    </section>
+      <p class="note">添加后不会自动同步，需手动点「同步」拉取内容。</p>
+      <p id="addMsg" class="muted"></p>
+    </article>
 
-    <section>
-      <h2>GitHub Token（手动同步）</h2>
-      <p class="sub">填一次即可：你点「同步」时 Worker 用它触发 GitHub Actions 抓取（不会自动启动）。Token 加密存 D1，不回显。创建：GitHub Settings → Developer settings → Fine-grained tokens，仓库选 Bili2Pod，权限 Actions: Read and write。</p>
-      <div class="card">
-        <p id="ghStatus" class="muted" style="margin-top:0">检查中…</p>
+    <article class="tile set">
+      <h3>设置</h3>
+      <div class="setrow">
+        <b>B 站 Cookie</b>
+        <small id="cookieStatus">检查中…</small>
+        <textarea id="cookieInput" rows="2" placeholder="粘贴 B 站 Cookie（需含 SESSDATA），AES-GCM 加密存 D1，不回显"></textarea>
+        <div class="row"><button class="small primary" onclick="saveCookie()">校验并保存</button><span id="cookieMsg" class="muted"></span></div>
+      </div>
+      <div class="setrow">
+        <b>GitHub Token（手动同步）</b>
+        <small id="ghStatus">检查中…</small>
         <div class="row">
-          <input id="ghInput" type="password" placeholder="github_pat_… 或 ghp_…" style="flex:1;min-width:200px">
-          <button class="primary" onclick="saveGhToken()">加密保存</button>
+          <input id="ghInput" type="password" placeholder="github_pat_… 或 ghp_…">
+          <button class="small primary" onclick="saveGhToken()">加密保存</button>
         </div>
         <p id="ghMsg" class="muted"></p>
       </div>
-    </section>
-  </div>
+    </article>
+  </section>
+  <p id="syncMsg" class="muted"></p>
 
   <footer>
     <span>Bili2Pod · GPL-3.0</span>
     <span>与哔哩哔哩、Apple、Cloudflare 无隶属关系</span>
     <span>仅供个人学习使用</span>
   </footer>
-</div>
+</main>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -334,14 +243,15 @@ async function login() {
     await api("/api/stats");
     sessionStorage.setItem("adminToken", token);
     $("login").hidden = true; $("main").hidden = false;
-    $("heroActions").hidden = false;
     $("statusBadge").innerHTML = "<b>●</b> 已登录";
     refresh();
   } catch (e) { $("loginErr").textContent = "登录失败：" + e.message; }
 }
 
-function imgOf(u) {
-  if (!u) return "/podcast-cover.jpg?v=3";
+function imgOf(s) {
+  if (s.type === "watchlater") return "/watchlater-logo.svg?v=1";
+  const u = s.cover;
+  if (!u) return "/placeholder.svg?v=1";
   const https = u.replace(/^http:/, "https:");
   try {
     const h = new URL(https).hostname;
@@ -352,23 +262,19 @@ function imgOf(u) {
 
 function keepCtlHtml(prefix, keep) {
   const mode = keep === null ? "all" : keep === 10 || keep === undefined ? "10" : "custom";
-  return `<span class="keep-ctl">保留
+  return `<span>保留</span>
     <select id="${prefix}-keep" onchange="onKeepChange('${prefix}')">
       <option value="10" ${mode==="10"?"selected":""}>最新 10 集</option>
       <option value="all" ${mode==="all"?"selected":""}>全部拉取</option>
       <option value="custom" ${mode==="custom"?"selected":""}>自定义…</option>
     </select>
     <input id="${prefix}-keepCustom" type="number" min="1" max="10000"
-      value="${mode==="custom" ? keep : 20}" ${mode==="custom" ? "" : "hidden"}>
-  </span>`;
+      value="${mode==="custom" ? keep : 20}" ${mode==="custom" ? "" : "hidden"}>`;
 }
 function onKeepChange(prefix) {
   const sel = prefix === "new" ? $("newKeep") : $(prefix + "-keep");
   const custom = prefix === "new" ? $("newKeepCustom") : $(prefix + "-keepCustom");
-  const wrap = prefix === "new" ? $("newKeepCustomWrap") : null;
-  const show = sel.value === "custom";
-  if (custom) custom.hidden = !show;
-  if (wrap) wrap.hidden = !show;
+  if (custom) custom.hidden = sel.value !== "custom";
 }
 function readKeep(prefix) {
   const sel = prefix === "new" ? $("newKeep") : $(prefix + "-keep");
@@ -390,18 +296,22 @@ async function refresh() {
   const pending = (stats.audioByStatus || [])
     .filter(a => a.status === "pending" || a.status === "downloading")
     .reduce((n,a)=>n+a.n,0);
+  const gb = (stats.cachedBytes||0)/1e9;
   const pct = Math.min(100, (stats.cachedBytes||0) / (9*1024*1024*1024) * 100);
-  $("specs").innerHTML = `
-    <div class="spec"><div class="k">订阅源</div><div class="v">${srcCount}</div>
-      <div class="s">UP ${byType.up||0} · 收藏夹 ${byType.fav||0} · 稍后再看 ${byType.watchlater||0}</div></div>
-    <div class="spec"><div class="k">节目</div><div class="v">${stats.episodeCount}</div>
-      <div class="s">已落盘 ${ready ? ready.n : 0} 集 · 待下载 ${pending} 集</div></div>
-    <div class="spec"><div class="k">存储占用</div><div class="v">${fmtBytes(stats.cachedBytes)}</div>
-      <div class="s">R2 · 上限 9 GB（${pct.toFixed(1)}%）· 保留 30 天</div>
-      <div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div></div>
-    <div class="spec"><div class="k">上次同步</div>
-      <div class="v" style="font-size:19px">${stats.lastSyncRun ? fmtTime(stats.lastSyncRun.started_at).split(" ")[0] : "从未"}</div>
-      <div class="s">${stats.lastSyncRun ? fmtTime(stats.lastSyncRun.started_at) + "（" + esc(stats.lastSyncRun.status) + "）" : "点「立即同步全部」手动启动"}</div></div>`;
+  $("heroTile").innerHTML = `
+    <small>STORAGE · R2</small>
+    <div class="big">${gb.toFixed(2)}<span> GB</span></div>
+    <p>${stats.episodeCount} 集节目 · 已落盘 ${ready ? ready.n : 0} 集 · 待下载 ${pending} 集</p>
+    <div class="meter"><i style="width:${pct.toFixed(1)}%"></i></div>
+    <div class="cap"><span>已用 ${pct.toFixed(1)}%</span><span>上限 9 GB</span></div>`;
+  $("statSources").innerHTML = `<small>订阅源</small><b>${srcCount}</b>
+    <span>UP ${byType.up||0} · 收藏夹 ${byType.fav||0} · 稍后再看 ${byType.watchlater||0}</span>`;
+  $("statReady").innerHTML = `<small>已落盘</small>
+    <b>${ready ? ready.n : 0}<span style="font-size:20px"> / ${stats.episodeCount}</span></b>
+    <span>待下载 ${pending} 集</span>`;
+  $("syncInfo").innerHTML = (stats.lastSyncRun
+    ? "上次同步 " + fmtTime(stats.lastSyncRun.started_at) + "（" + esc(stats.lastSyncRun.status) + "）<br>"
+    : "") + "添加源不会自动触发";
 
   const totalBytes = sourcesCache.reduce((n,s)=>n+(s.stats?.storageBytes||0),0);
   $("sources").innerHTML = sourcesCache.map((s) => {
@@ -409,45 +319,38 @@ async function refresh() {
     const share = totalBytes ? (st.storageBytes||0)/totalBytes*100 : 0;
     const isOpen = expanded.has(s.id);
     return `
-    <div class="src-card">
-      <div class="src-top">
-        <img class="src-cover" src="${esc(imgOf(s.cover))}" alt=""
-             onerror="this.src='/podcast-cover.jpg?v=3'">
-        <div class="src-main">
-          <div class="src-title">${esc(s.title)}
-            <span class="pill">${esc(typeName[s.type] || s.type)}</span>
-            <span class="pill ${s.enabled ? "on" : "off"}">${s.enabled ? "● 启用" : "● 已暂停"}</span>
-            <span class="pill keep">${esc(keepLabel(s.keep_limit))}</span>
-          </div>
-          <div class="src-meta">${esc(s.external_id)} · 上次同步 ${fmtTime(s.last_sync_at)}
-          ${s.last_error ? `· <span class="err">${esc(s.last_error)}</span>` : ""}</div>
-        </div>
-        <div class="src-actions">
-          <button class="small primary" onclick="syncOne('${s.id}')">同步</button>
-          <button class="small" onclick="toggleSource('${s.id}', ${s.enabled ? 0 : 1})">${s.enabled ? "暂停" : "恢复"}</button>
-          <button class="small" onclick="rotateToken('${s.id}')">换 Token</button>
-          <button class="small danger" onclick="deleteSource('${s.id}')">删除</button>
-        </div>
+    <article class="tile src">
+      <div class="head">
+        <img class="av" src="${esc(imgOf(s))}" alt="" onerror="this.onerror=null;this.src='/placeholder.svg?v=1'">
+        <div style="min-width:0"><h3>${esc(s.title)}</h3>
+          <small>${esc(s.external_id)} · ${esc(typeName[s.type] || s.type)} · ${esc(keepLabel(s.keep_limit))} · 上次同步 ${fmtTime(s.last_sync_at)}${s.last_error ? ` · <span class="err">${esc(s.last_error)}</span>` : ""}</small></div>
+        <span class="pill ${s.enabled ? "on" : "off"}">${s.enabled ? "● 启用" : "● 已暂停"}</span>
       </div>
-      <div class="src-stats">
-        <div><div class="k">拉取内容</div><div class="v">${st.episodeCount ?? 0} <small>集</small></div></div>
-        <div><div class="k">已落盘</div><div class="v">${st.readyCount ?? 0} <small>集</small></div></div>
-        <div><div class="k">待下载</div><div class="v">${st.pendingCount ?? 0} <small>集${st.failedCount ? " · 失败 " + st.failedCount : ""}</small></div></div>
-        <div><div class="k">存储占用</div><div class="v">${fmtBytes(st.storageBytes)}</div></div>
+      <div class="figures">
+        <div><b>${st.episodeCount ?? 0}</b><small>总集数</small></div>
+        <div><b>${st.readyCount ?? 0}</b><small>已落盘</small></div>
+        <div><b>${st.pendingCount ?? 0}</b><small>待下载${st.failedCount ? " · 失败 " + st.failedCount : ""}</small></div>
+        <div><b>${fmtBytes(st.storageBytes)}</b><small>存储占用</small></div>
       </div>
-      <div class="src-share"><span>占全部源存储 ${share.toFixed(1)}%</span>
+      <div class="share"><span>占全部源 ${share.toFixed(1)}%</span>
         <div class="bar"><i style="width:${share.toFixed(1)}%"></i></div></div>
-      <div class="src-rss"><code>${esc(rssOf(s))}</code>
-        <button class="small primary" onclick="copyText('${esc(rssOf(s))}')">复制 RSS</button></div>
-      <div class="src-tools">
-        <button class="small" onclick="toggleEpisodes('${s.id}')">${isOpen ? "收起每集占用" : "查看每集占用"}</button>
-        <span class="grow"></span>
+      <div class="rss"><input readonly value="${esc(rssOf(s))}">
+        <button class="dark" onclick="copyText('${esc(rssOf(s))}')">复制 RSS</button></div>
+      <div class="row">
         ${keepCtlHtml("src-" + s.id, s.keep_limit)}
-        <button class="small" onclick="saveKeep('${s.id}')">保存保留设置</button>
+        <button class="small" onclick="saveKeep('${s.id}')">保存</button>
+        <span class="grow"></span>
+        <button class="small" onclick="syncOne('${s.id}')">同步</button>
+        <button class="small" onclick="toggleSource('${s.id}', ${s.enabled ? 0 : 1})">${s.enabled ? "暂停" : "恢复"}</button>
+        <button class="small" onclick="rotateToken('${s.id}')">换 Token</button>
+        <button class="small danger" onclick="deleteSource('${s.id}')">删除</button>
       </div>
-      <div id="eps-${s.id}">${isOpen ? (epCache[s.id] || '<p class="muted">加载中…</p>') : ""}</div>
-    </div>`;
-  }).join("") || '<div class="card muted">暂无订阅源，在下方添加。</div>';
+      <div class="ep-wrap">
+        <button class="small" onclick="toggleEpisodes('${s.id}')">${isOpen ? "收起每集占用" : "查看每集占用"}</button>
+        <div id="eps-${s.id}">${isOpen ? (epCache[s.id] || '<p class="muted">加载中…</p>') : ""}</div>
+      </div>
+    </article>`;
+  }).join("") || '<article class="tile src muted">暂无订阅源，在下方添加。</article>';
 
   for (const id of expanded) loadEpisodes(id);
   checkCookie();
@@ -461,21 +364,20 @@ async function loadEpisodes(id) {
     const { episodes, stats } = await api(`/api/sources/${id}/episodes?limit=500`);
     const sum = episodes.reduce((n,e)=>n+(e.cached && e.audio_status==="ready" ? (e.size||0) : 0),0);
     epCache[id] = `
-      <div class="ep-list">
-        <div class="ep-head"><span>#</span><span>节目</span>
-          <span class="ep-num">时长</span><span class="ep-num">占用</span><span style="text-align:center">状态</span></div>
+      <table>
+        <tr><th>#</th><th>节目</th><th class="r hide-m">时长</th><th class="r">占用</th><th class="r">状态</th></tr>
         ${episodes.map((e,i) => `
-        <div class="ep-row">
-          <span class="ep-idx">${i+1}</span>
-          <span class="ep-title" title="${esc(e.title)}">${esc(e.title)}
-            <span class="ep-sub">${esc(e.bvid)} · ${fmtTime(e.pubdate).split(" ")[0]}</span></span>
-          <span class="ep-num hide-m">${fmtDur(e.duration)}</span>
-          <span class="ep-num">${e.cached && e.audio_status==="ready" ? fmtMB(e.size) : "—"}</span>
-          <span class="st ${esc(e.audio_status || "pending")}">${esc(stName[e.audio_status] || e.audio_status || "待下载")}</span>
-        </div>`).join("") || '<div class="ep-row"><span class="muted">暂无节目，手动同步后刷新</span></div>'}
-        <div class="ep-foot">共 ${stats.episodeCount} 集 · 已落盘 ${stats.readyCount} 集 ·
-          待下载 ${stats.pendingCount} 集 · 合计占用 ${fmtBytes(sum)}${episodes.length >= 500 ? "（仅显示前 500 集）" : ""}</div>
-      </div>`;
+        <tr>
+          <td class="muted">${i+1}</td>
+          <td class="ep-title">${esc(e.title)}
+            <span class="ep-sub">${esc(e.bvid)} · ${fmtTime(e.pubdate).split(" ")[0]}</span></td>
+          <td class="r hide-m">${fmtDur(e.duration)}</td>
+          <td class="r">${e.cached && e.audio_status==="ready" ? fmtMB(e.size) : "—"}</td>
+          <td class="r"><span class="st ${esc(e.audio_status || "pending")}">${esc(stName[e.audio_status] || e.audio_status || "待下载")}</span></td>
+        </tr>`).join("") || '<tr><td class="muted" colspan="5">暂无节目，手动同步后刷新</td></tr>'}
+      </table>
+      <div class="ep-foot">共 ${stats.episodeCount} 集 · 已落盘 ${stats.readyCount} 集 ·
+        待下载 ${stats.pendingCount} 集 · 合计占用 ${fmtBytes(sum)}${episodes.length >= 500 ? "（仅显示前 500 集）" : ""}</div>`;
   } catch (e) {
     epCache[id] = `<p class="err">加载失败：${esc(e.message)}</p>`;
   }
@@ -483,12 +385,8 @@ async function loadEpisodes(id) {
   if (el && expanded.has(id)) el.innerHTML = epCache[id];
 }
 function toggleEpisodes(id) {
-  if (expanded.has(id)) { expanded.delete(id); $("eps-" + id).innerHTML = ""; }
-  else { expanded.add(id); $("eps-" + id).innerHTML = epCache[id] || '<p class="muted">加载中…</p>'; loadEpisodes(id); }
-  refreshKeepButtons();
-}
-function refreshKeepButtons() {
-  document.querySelectorAll(".src-tools > button.small").forEach(() => {});
+  if (expanded.has(id)) expanded.delete(id); else expanded.add(id);
+  refresh();
 }
 
 async function saveKeep(id) {
@@ -507,7 +405,7 @@ async function checkCookie() {
     const s = await api("/api/cookie/status");
     $("cookieStatus").innerHTML = !s.set ? "未设置 Cookie（收藏夹/稍后再看需要）"
       : s.valid ? `<span class="ok">Cookie 有效，账号：${esc(s.uname)}</span>`
-      : s.inconclusive ? '<span class="muted">Cookie 已保存，校验被风控拦截，待同步验证</span>'
+      : s.inconclusive ? "Cookie 已保存，校验被风控拦截，待同步验证"
       : '<span class="err">Cookie 已失效，请更新</span>';
   } catch (e) { $("cookieStatus").textContent = "状态检查失败：" + e.message; }
 }
@@ -551,7 +449,7 @@ async function doSync(path) {
   $("syncMsg").textContent = "正在触发同步…";
   try {
     const r = await api(path, { method: "POST" });
-    $("syncMsg").textContent = r.message || "已触发同步，约几分钟后点「刷新数据」";
+    $("syncMsg").textContent = r.message || "已触发同步，约几分钟后点「刷新」";
   } catch (e) { $("syncMsg").textContent = e.message; }
 }
 function syncAll() { doSync("/api/sync"); }
@@ -560,8 +458,8 @@ async function checkGhToken() {
   try {
     const s = await api("/api/gh-token/status");
     $("ghStatus").innerHTML = s.set
-      ? '<span class="ok">GitHub Token 已设置，点「同步」即可手动触发 Actions</span>'
-      : '<span class="err">未设置 GitHub Token：点「同步」无法触发。填入有 Actions 写权限的 Token（fine-grained 选本仓库 Actions: Read and write）</span>';
+      ? '<span class="ok">已配置，点「同步」手动触发 Actions</span>'
+      : '<span class="err">未设置：点「同步」无法触发。Fine-grained token 选本仓库，Actions: Read and write</span>';
   } catch (e) { $("ghStatus").textContent = "状态检查失败：" + e.message; }
 }
 async function saveGhToken() {

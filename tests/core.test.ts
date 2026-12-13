@@ -158,7 +158,7 @@ test("RSS 生成：guid 稳定、enclosure 真实大小、itunes:block", () => {
   assert.match(xml, /<itunes:episodeType>full<\/itunes:episodeType>/);
   assert.match(xml, /<description>简介\n\n原视频：https:\/\/www\.bilibili\.com\/video\/BV18eyUzJEHm<\/description>/);
   assert.match(xml, /<itunes:summary>简介\n\n原视频：https:\/\/www\.bilibili\.com\/video\/BV18eyUzJEHm<\/itunes:summary>/);
-  assert.match(xml, /bili2pod-rss-v12/);
+  assert.match(xml, /bili2pod-rss-v13/);
   assert.doesNotMatch(xml, /\/cover\//);
 });
 
