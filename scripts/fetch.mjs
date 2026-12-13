@@ -10,7 +10,7 @@
 //   MAX_DOWNLOADS_PER_RUN / MAX_EXPAND_PER_SOURCE  可选上限（默认 50/15）
 //   SOURCE_ID     可选，只同步指定订阅源 id
 //
-// 行为：仅手动触发（schedule 定时触发直接退出，不抓取）->
+// 行为：每晚 23:30（北京时间）定时或手动触发 ->
 // 拉启用源与已存清单 -> 按每源 keepLimit 拉取（默认 RSS 10 集、
 // 候选 20 集；全部拉取则分页拉完），稍后再看多 P 视频整条跳过
 // （不建 episode 不下载不进 RSS）->
@@ -638,11 +638,6 @@ async function syncSource(bili, ingest, source, budget) {
 }
 
 async function main() {
-  // 所有 Action 由用户手动启动：定时 schedule 触发直接退出，不抓取不同步。
-  if (process.env.GITHUB_EVENT_NAME === "schedule") {
-    log("定时触发已禁用（同步只由用户手动启动），本次不执行");
-    return;
-  }
   const cookie = process.env.BILI_COOKIE ?? "";
   const token = process.env.INGEST_TOKEN || process.env.ADMIN_TOKEN || "";
   const base = process.env.WORKER_BASE || "";
