@@ -2,7 +2,7 @@
 
 Bili2Pod 是一个自托管的私人播客工具：把哔哩哔哩（B 站）UP 主投稿、个人收藏夹和「稍后再看」转换成各自独立的 RSS 订阅源，音频以 AAC 保存到自己的 Cloudflare R2，再用 Apple Podcasts 等支持 RSS 的播客客户端通过 URL 订阅收听。
 
-它面向个人使用，不需要自己维护一台常驻服务器。抓取由 GitHub Actions 定时运行，Cloudflare Worker 负责管理后台、数据写入、RSS 和音频播放。
+它面向个人使用，不需要自己维护一台常驻服务器。抓取由 GitHub Actions 定时运行，Cloudflare Worker 负责数据写入、RSS 和音频播放。日常控制推荐通过云端 MCP Server 交给 AI Agent 完成（查状态、加源、改保留集数、触发同步），手机上没电脑也能用；网页管理后台作为辅助，用于登录配置、复制 RSS 等操作。
 
 > 本项目与哔哩哔哩无隶属或合作关系。部署前请先阅读文末的[隐私与安全](#隐私与安全)、[免责声明](#免责声明)和[许可证](#许可证)。
 
@@ -17,7 +17,8 @@ Bili2Pod 是一个自托管的私人播客工具：把哔哩哔哩（B 站）UP 
 - 抓取范围按保留集数：保留 N 集时抓取多 P 展开后最多 N+10 集候选（10 集失败缓冲），超出不建节目不下载；全部拉取时分页拉完、候选不限（下载每轮最多 50 集，积压多轮补齐）。「稍后再看」多 P 整条跳过。每日清理把每源关联修剪到候选上限（全部拉取不修剪集数，但解除稍后再看多 P 关联），无源引用的孤儿节目与音频一并删除。
 - 音频保留 30 天（自拉取起算），到期删副本、元数据保留；R2 总用量超过 9 GB 时按拉取时间最旧优先删副本（含未满 30 天）到 8.5 GB 以下，避免新下载卡住。删除订阅源会级联删除仅属于该源的节目与音频，被其他源共享的保留。
 - RSS、音频和封面地址均带每源独立 token；后台可重新生成 token，旧 RSS 地址随即失效。
-- 中文管理后台：添加、启用/停用、删除订阅源，设置每源保留集数，查看每源拉取集数/已落盘/待下载/存储占用并展开每集占用，复制 RSS 地址。
+- **云端 MCP Server（推荐的主要控制方式）**：独立 Worker 部署在自己的域名下，AI Agent 连上后即可用自然语言查统计、列订阅源与每集占用、添加订阅源、改保留集数、暂停/恢复、手动同步。工具分级与安全边界见[MCP Server](#mcp-server推荐)。
+- 中文管理后台（辅助）：添加、启用/停用、删除订阅源，设置每源保留集数，查看每源拉取集数/已落盘/待下载/存储占用并展开每集占用，复制 RSS 地址。
 
 ## 架构
 
@@ -31,10 +32,10 @@ Cloudflare Worker ingest 接口（ADMIN_TOKEN 鉴权）
 D1（订阅源 / 节目 / 同步记录 / RSS 缓存）   R2（AAC 音频）   KV（绑定保留）
     │
     ▼
-Cloudflare Worker（管理后台 / 私人 RSS / 音频播放）
-    │
-    ▼
-Apple Podcasts 等播客客户端
+Cloudflare Worker（管理后台 / 私人 RSS / 音频播放） ──▶ Apple Podcasts 等播客客户端
+    ▲
+    │  Admin API（内部转发）
+独立 MCP Worker（mcp/，MCP_TOKEN 鉴权） ◀── AI Agent（电脑 / 手机）
 ```
 
 为什么抓取不放在 Worker 里：实测 B 站会对 Cloudflare Workers 出口 IP 返回 HTTP 412 拦截，即使带有效登录 Cookie 也一样。因此现行架构把抓取放在 GitHub Actions 出口完成，Worker 只负责 ingest、存储、RSS 与播放，不直接请求 B 站抓取接口。
@@ -47,6 +48,7 @@ Apple Podcasts 等播客客户端
 |---|---|
 | GitHub Actions | 定时/手动运行 `scripts/fetch.mjs`，抓取列表、下载音频、回写 Worker |
 | Cloudflare Worker | 管理后台静态页、管理 API、ingest 接口、RSS、音频/封面播放 |
+| 独立 MCP Worker（`mcp/`） | 云端 MCP Server，AI Agent 的控制入口，内部转发 Admin API |
 | Cloudflare D1 | 订阅源、节目与音频元数据、同步记录、RSS 缓存、加密保存的 B 站 Cookie |
 | Cloudflare R2 | AAC 音频文件（`bili2pod-audio` bucket） |
 | Cloudflare KV | `CACHE_KV` 绑定，当前配置要求创建并绑定 |
@@ -132,6 +134,8 @@ Cookie 和 token 只放在 Secrets 中，不要提交到仓库，也不要出现
 
 ## 使用方法
 
+日常控制推荐走 [MCP Server](#mcp-server推荐) 交给 AI Agent；以下网页后台流程用于首次配置和 MCP 不暴露的操作（删源、换 Token、填 Cookie/GitHub Token、复制 RSS）。
+
 1. 打开后台 `https://pod.example.com/`，用 `ADMIN_TOKEN` 登录。
 2. 添加订阅源：
    - **UP 主**：输入 UID 或 UP 主主页 URL。
@@ -174,13 +178,33 @@ Cookie 和 token 只放在 Secrets 中，不要提交到仓库，也不要出现
 - 音频和元数据保存在自己的 Cloudflare 账户中，RSS 带防目录收录标记，不会被播客目录主动收录；但知道地址的人仍可直接访问，这不是访问控制之外的额外保护。
 - 请勿把真实域名、token、RSS 地址、Cookie、邮箱或账户 ID 写进公开仓库的 README、Issue 或截图中。
 
-## MCP Server（可选）
+## MCP Server（推荐）
 
-`mcp/` 是独立部署的云端 MCP Server（单独一个 Worker，原 Bili2Pod Worker 不动），让支持远程 MCP 的 AI 客户端（包括手机端）在没有电脑时也能控制 Bili2Pod。它内部通过 HTTPS 转发 Admin API，`ADMIN_TOKEN` 只存放在该 Worker 的 Secret 中；客户端用独立的 `MCP_TOKEN` 以 Bearer 方式鉴权。
+推荐把 MCP 作为主要使用路径：部署一次云端 MCP Server 后，日常操作直接对 AI Agent 说即可，不必打开后台网页。`mcp/` 是独立部署的云端 MCP Server（单独一个 Worker，原 Bili2Pod Worker 不动），支持远程 MCP（Streamable HTTP）的 AI 客户端均可连接，包括手机端，没电脑也能控制自己的服务。它内部通过 HTTPS 转发 Admin API，`ADMIN_TOKEN` 只存放在该 Worker 的 Secret 中；客户端用独立的 `MCP_TOKEN` 以 Bearer 方式鉴权。
 
-工具分级：只读（统计、源列表、每集占用、同步记录、Cookie/GitHub Token 状态、收藏夹列表、取 RSS 链接，源列表中 RSS 私链脱敏）；普通写（加源——不自动同步、改保留集数、暂停/恢复、手动同步——10 分钟冷却）。删源、换 RSS Token、立即清理不暴露；写 Cookie、写 GitHub Token、ingest 接口永不暴露。
+### 工具清单
 
-部署：`cd mcp && wrangler deploy`，再 `wrangler secret put MCP_TOKEN` 与 `wrangler secret put ADMIN_TOKEN`，并给该 Worker 绑定自己的子域名。客户端配置示例（把域名和 token 换成自己的）：
+- 只读：`get_stats`（总览统计）、`list_sources`（源列表与每源占用，RSS 私链脱敏）、`list_episodes`（某源每集占用）、`list_sync_runs`（同步记录）、`cookie_status`、`gh_token_status`、`list_fav_folders`（收藏夹列表）、`get_rss_url`（单独取某源 RSS 私链）。
+- 普通写：`add_source`（添加订阅源，不自动同步）、`set_keep_limit`（改保留集数）、`pause_source` / `resume_source`、`sync_source` / `sync_all`（手动同步，10 分钟冷却防滥触发）。
+- 不暴露：删源、换 RSS Token、立即清理；写 Cookie、写 GitHub Token、ingest 接口永不暴露。这些操作请用网页后台完成。
+
+### 部署 MCP Worker
+
+在主 Worker 已部署的前提下：
+
+```bash
+cd mcp
+# 编辑 wrangler.toml：把 Admin API 地址改为自己的域名，例如 https://podcast.example.com
+npx wrangler deploy
+npx wrangler secret put ADMIN_TOKEN   # 与主 Worker 相同的 ADMIN_TOKEN
+npx wrangler secret put MCP_TOKEN     # 自己生成一串长随机字符串，例如 openssl rand -base64 32
+```
+
+再给该 Worker 绑定自己的子域名（例如 `mcp.podcast.example.com`）：Cloudflare 控制台进入该 Worker 的 Settings → Domains & Routes → Add Custom Domain。`MCP_TOKEN` 只填进客户端配置，不要写进代码或 Git；泄露后重新 `wrangler secret put MCP_TOKEN` 轮换即可。
+
+### 客户端配置与使用
+
+把域名和 token 换成自己的：
 
 ```json
 {
@@ -192,6 +216,8 @@ Cookie 和 token 只放在 Secrets 中，不要提交到仓库，也不要出现
   }
 }
 ```
+
+连上后 Agent 会自动读到工具列表与说明，直接用自然语言下达即可，例如「查一下 Bili2Pod 状态」「把这个 UP 主加为订阅源，保留 20 集」「同步全部」。注意拿到 `MCP_TOKEN` 就能加源和触发同步，只填进自己使用的 Agent，不要外传。
 
 ## 故障排查
 
