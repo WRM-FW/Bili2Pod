@@ -1,6 +1,8 @@
 name: bili2pod-sync
 on:
-  workflow_dispatch:
+  schedule:
+    - cron: "30 15 * * *"
+  workflow_dispatch:  
 permissions:
   contents: read
 concurrency:
