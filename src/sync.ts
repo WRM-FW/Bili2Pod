@@ -5,13 +5,13 @@
 // - 只增不删：源中移除/接口失败绝不删除已收录节目；
 // - 一源失败不影响其他源，错误记 sources.last_error；
 // - 下载失败重试上限 3 次（audio.attempts），之后保留 failed 待人工/下轮；
-// - 存储清理见 cleanup.ts：每源保留最新 20 集、孤儿全删、30 天到期删副本、
+// - 存储清理见 cleanup.ts：每源候选 keep_limit+10、孤儿全删、30 天到期删副本、
 //   R2 > 9GB 最旧优先淘汰（含未满 30 天）删到 ≤8.5GB。
 
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
 import { BiliClient } from "./bili.ts";
-import { cleanupExpired, KEEP_EPISODES_PER_SOURCE } from "./cleanup.ts";
+import { cleanupExpired } from "./cleanup.ts";
 import { prepareAudio } from "./download.ts";
 import { publicOrigin, regenerateRss } from "./rss.ts";
 import { getSetting, loadBiliCookie } from "./store.ts";
@@ -22,7 +22,7 @@ import type {
   SourceRow,
   SyncParams,
 } from "./types.ts";
-import { cachePriorityForSourceType, nowSeconds, randomId } from "./util.ts";
+import { cachePriorityForSourceType, candidateCapForKeep, nowSeconds, randomId } from "./util.ts";
 
 const MAX_DOWNLOADS_PER_RUN = 100;
 const MAX_ATTEMPTS = 3;
@@ -39,11 +39,13 @@ async function fetchSourceItems(
   bili: BiliClient,
   source: SourceRow,
 ): Promise<BiliVideoItem[]> {
+  // 视频拉取数 = 候选上限（每视频至少 1 集）；全部拉取则分页拉完
+  const maxVideos = candidateCapForKeep(source.keep_limit);
   switch (source.type) {
     case "up":
-      return bili.upVideos(source.external_id);
+      return bili.upVideos(source.external_id, maxVideos);
     case "fav":
-      return bili.favoriteVideos(source.external_id);
+      return bili.favoriteVideos(source.external_id, maxVideos);
     case "watchlater":
       return bili.watchLater();
   }
@@ -68,9 +70,8 @@ export async function syncSource(
   const now = nowSeconds();
   let added = 0;
   let expanded = 0;
-  // 候选上限：UP/收藏夹 20 集（RSS 10 + 缓冲）；稍后再看不限
-  const episodeCap =
-    source.type === "watchlater" ? Infinity : KEEP_EPISODES_PER_SOURCE;
+  // 候选上限：keep_limit + 10 缓冲；全部拉取（null）不限
+  const episodeCap = candidateCapForKeep(source.keep_limit);
   let candidates = 0;
 
   for (const item of items) {

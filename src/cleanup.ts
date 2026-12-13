@@ -1,6 +1,6 @@
 // 存储清理与删源级联（2026-12-12 用户新策略，覆盖旧「未满 30 天绝不删」）：
 //
-// - 每源只保留最新 KEEP_EPISODES_PER_SOURCE 集关联（RSS 10 集 + 失败缓冲），
+// - 每源保留候选关联 = keep_limit + 10 缓冲（keep_limit 默认 10、null=全部不修剪），
 //   超出关联删除；无任何源引用的 episode/audio 为孤儿，删 R2/KV + DB 行。
 //   被其他源共享（任一源保留范围内）的 episode/audio 保留。
 // - 音频满 30 天（expires_at 到期）删除副本，元数据保留、播放降级 proxy。
@@ -14,7 +14,7 @@ import {
   R2_CLEANUP_TARGET,
 } from "./download.ts";
 import type { Env } from "./types.ts";
-import { isExpired, nowSeconds, sourceEpisodeOrderBy } from "./util.ts";
+import { candidateCapForKeep, isExpired, nowSeconds, sourceEpisodeOrderBy } from "./util.ts";
 
 export const KEEP_EPISODES_PER_SOURCE = 20;
 export const MAX_CLEANUP_PER_RUN = 500;
@@ -216,13 +216,13 @@ export async function unlinkWatchlaterMultiPart(env: Env): Promise<number> {
 }
 
 /**
- * 每源修剪到最新 keep 集关联（排序与 RSS 一致：UP 按发布时间，
- * 收藏夹/稍后再看按加入时间），
+ * 每源修剪到候选上限（keep_limit + 10 缓冲，全部拉取不修剪；
+ * 排序与 RSS 一致：UP 按发布时间，收藏夹/稍后再看按加入时间），
  * 随后孤儿清理。共享集只要在任一源保留范围内就保留。
  */
 export async function pruneToLatestPerSource(
   env: Env,
-  keep: number = KEEP_EPISODES_PER_SOURCE,
+  keepOverride?: number,
 ): Promise<{
   prunedAssociations: number;
   orphanEpisodes: number;
@@ -230,11 +230,13 @@ export async function pruneToLatestPerSource(
   freedBytes: number;
 }> {
   const { results: sources } = await env.DB.prepare(
-    "SELECT id, type FROM sources",
-  ).all<{ id: string; type: string }>();
+    "SELECT id, type, keep_limit FROM sources",
+  ).all<{ id: string; type: string; keep_limit: number | null }>();
   let prunedAssociations = 0;
   for (const source of sources) {
-    if (source.type === "watchlater") continue; // 稍后再看不限集数，不修剪
+    // 每源候选上限 = keep_limit + 10 缓冲；全部拉取（null）不修剪
+    const keep = keepOverride ?? candidateCapForKeep(source.keep_limit);
+    if (!Number.isFinite(keep)) continue;
     const res = await env.DB.prepare(
       `DELETE FROM source_episodes
        WHERE source_id = ? AND episode_id NOT IN (
@@ -293,7 +295,7 @@ export async function deleteSourceCascade(
 }
 
 /**
- * 每日清理（Cron）：修剪每源最新 20 集 + 孤儿清理 -> 30 天到期删副本
+ * 每日清理（Cron）：按每源 keep_limit 修剪候选 + 孤儿清理 -> 30 天到期删副本
  * -> R2 > 9GB 时最旧优先删到 ≤8.5GB。返回完整报告。
  */
 export async function cleanupStorage(env: Env): Promise<CleanupReport> {

@@ -151,8 +151,8 @@ export function validateReport(raw: unknown): {
 /** GET /api/ingest/sources：启用源 + 按源已存节目清单 + R2 已用。 */
 async function ingestSources(env: Env): Promise<Response> {
   const { results: sources } = await env.DB.prepare(
-    "SELECT id, type, external_id, title, cover FROM sources WHERE enabled = 1 ORDER BY created_at ASC",
-  ).all<Pick<SourceRow, "id" | "type" | "external_id" | "title" | "cover">>();
+    "SELECT id, type, external_id, title, cover, keep_limit FROM sources WHERE enabled = 1 ORDER BY created_at ASC",
+  ).all<Pick<SourceRow, "id" | "type" | "external_id" | "title" | "cover" | "keep_limit">>();
 
   const { results: eps } = await env.DB.prepare(
     `SELECT se.source_id, e.bvid, e.cid, a.status AS audio_status,
@@ -192,6 +192,7 @@ async function ingestSources(env: Env): Promise<Response> {
       externalId: s.external_id,
       title: s.title,
       cover: s.cover,
+      keepLimit: s.keep_limit,
       episodes: bySource.get(s.id) ?? [],
     })),
     storedAudioKeys: [...new Set(storedAudioKeys)],

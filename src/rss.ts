@@ -8,6 +8,7 @@ import {
   escapeXml,
   formatDuration,
   nowSeconds,
+  rssLimitForKeep,
   sourceEpisodeOrderBy,
 } from "./util.ts";
 
@@ -25,16 +26,12 @@ export interface RssEpisode {
   size: number;
 }
 
-const MAX_EPISODES = 10;
-
-/** RSS 集数上限：稍后再看不限（全部 ready 集），UP/收藏夹最新 10 集。-1 = SQLite 无上限。 */
-export function rssLimitForType(type: string): number {
-  return type === "watchlater" ? -1 : MAX_EPISODES;
-}
+/** RSS 集数上限：按每源 keep_limit（null=全部，默认 10）。-1 = SQLite 无上限。 */
+export { rssLimitForKeep };
 
 export async function rssEpisodes(
   env: Env,
-  source: Pick<SourceRow, "id" | "type">,
+  source: Pick<SourceRow, "id" | "type" | "keep_limit">,
 ): Promise<RssEpisode[]> {
   const { results } = await env.DB.prepare(
     `SELECT e.id AS episode_id, a.id AS audio_id, e.bvid, e.cid, e.title,
@@ -46,7 +43,7 @@ export async function rssEpisodes(
      ORDER BY ${sourceEpisodeOrderBy(source.type)}
      LIMIT ?`,
   )
-    .bind(source.id, rssLimitForType(source.type))
+    .bind(source.id, rssLimitForKeep(source.keep_limit))
     .all<RssEpisode>();
   return results;
 }
@@ -107,7 +104,7 @@ export function buildRssXml(
     .join("\n");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<!-- bili2pod-rss-v11 -->
+<!-- bili2pod-rss-v12 -->
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>${escapeXml(title)}</title>
@@ -181,7 +178,7 @@ export async function getRss(
     cached &&
     cached.origin === origin &&
     cached.token_version === source.token_version &&
-    cached.xml.includes("bili2pod-rss-v11")
+    cached.xml.includes("bili2pod-rss-v12")
   ) {
     return cached.xml;
   }

@@ -41,6 +41,8 @@ export interface SourceRow {
   cover: string;
   enabled: number;
   token_version: number;
+  /** 保留集数：null = 全部拉取；正整数 N = RSS 最新 N 集（候选 N+10） */
+  keep_limit: number | null;
   created_at: number;
   last_sync_at: number | null;
   last_error: string | null;

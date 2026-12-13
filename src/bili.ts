@@ -362,10 +362,10 @@ export class BiliClient {
     return { name: data.card?.name ?? `UP ${mid}`, face: data.card?.face ?? "" };
   }
 
-  /** UP 主投稿只取第一页最新 15 个（RSS 只需最新 10 集，不再全量展开）。 */
-  async upVideos(mid: string): Promise<BiliVideoItem[]> {
+  /** UP 主投稿按最新优先分页拉取，直到凑够 maxVideos（全部拉取时 Infinity 拉完）。 */
+  async upVideos(mid: string, maxVideos = 15): Promise<BiliVideoItem[]> {
     const items: BiliVideoItem[] = [];
-    for (let pn = 1; pn <= 1; pn++) {
+    for (let pn = 1; items.length < maxVideos; pn++) {
       const data = await this.request<{
         list?: { vlist?: Array<Record<string, unknown>> };
         page?: { count?: number };
@@ -373,7 +373,7 @@ export class BiliClient {
         "/x/space/wbi/arc/search",
         {
           mid,
-          ps: 15,
+          ps: 30,
           tid: 0,
           pn,
           keyword: "",
@@ -388,9 +388,9 @@ export class BiliClient {
       const vlist = data.list?.vlist ?? [];
       for (const v of vlist) items.push(normalizeVideo(v));
       const count = data.page?.count ?? 0;
-      if (vlist.length === 0 || pn * 15 >= count) break;
+      if (vlist.length === 0 || pn * 30 >= count) break;
     }
-    return items;
+    return items.slice(0, maxVideos);
   }
 
   /** 视频详情与分 P（实测无需签名） */
@@ -502,15 +502,15 @@ export class BiliClient {
    * x/v3/fav/resource/list?media_id=&pn=&ps=&order=mtime，
    * medias[] 字段（bvid/title/cover/intro/pubtime/duration）防御式解析。
    */
-  async favoriteVideos(mediaId: string): Promise<BiliVideoItem[]> {
+  async favoriteVideos(mediaId: string, maxVideos = 15): Promise<BiliVideoItem[]> {
     const items: BiliVideoItem[] = [];
-    for (let pn = 1; pn <= 1; pn++) {
+    for (let pn = 1; items.length < maxVideos; pn++) {
       const data = await this.request<{
         medias?: Array<Record<string, unknown>> | null;
         has_more?: boolean;
       }>(
         "/x/v3/fav/resource/list",
-        { media_id: mediaId, pn, ps: 15, order: "mtime", platform: "web" },
+        { media_id: mediaId, pn, ps: 20, order: "mtime", platform: "web" },
         "https://www.bilibili.com/",
         false,
       );
@@ -518,7 +518,7 @@ export class BiliClient {
       for (const m of medias) items.push(normalizeVideo(m));
       if (!data.has_more || medias.length === 0) break;
     }
-    return items.filter((i) => i.bvid);
+    return items.filter((i) => i.bvid).slice(0, maxVideos);
   }
 
   /**

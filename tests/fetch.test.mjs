@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  candidateCapForKeep,
   limitCandidates,
   MAX_EPISODES_PER_SOURCE,
   MAX_VIDEOS_PER_SOURCE,
@@ -74,4 +75,11 @@ test("fetcher 稍后再看多 P 整条跳过，UP/收藏夹照常展开", () => 
   assert.equal(shouldSkipMultiPart("watchlater", 0), false);
   assert.equal(shouldSkipMultiPart("up", 5), false);
   assert.equal(shouldSkipMultiPart("fav", 5), false);
+});
+
+test("fetcher 候选上限按 keepLimit：全部不限，默认 20，自定义 N+10", () => {
+  assert.equal(candidateCapForKeep(null), Infinity);
+  assert.equal(candidateCapForKeep(undefined), 20);
+  assert.equal(candidateCapForKeep(10), 20);
+  assert.equal(candidateCapForKeep(30), 40);
 });

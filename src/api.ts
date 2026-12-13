@@ -16,7 +16,15 @@ import {
 } from "./store.ts";
 import type { Env, SourceRow, SourceType } from "./types.ts";
 import { storageMode } from "./types.ts";
-import { deriveToken, nowSeconds, parseUpInput, randomId, timingSafeEqual } from "./util.ts";
+import {
+  deriveToken,
+  nowSeconds,
+  parseKeepLimit,
+  parseUpInput,
+  randomId,
+  sourceEpisodeOrderBy,
+  timingSafeEqual,
+} from "./util.ts";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -60,11 +68,51 @@ export function isAdmin(req: Request, env: Env): boolean {
   return token.length > 0 && timingSafeEqual(token, env.ADMIN_TOKEN);
 }
 
-async function sourceView(env: Env, source: SourceRow, origin: string) {
+export interface SourceStats {
+  episodeCount: number;
+  readyCount: number;
+  pendingCount: number;
+  failedCount: number;
+  storageBytes: number;
+}
+
+const EMPTY_STATS: SourceStats = {
+  episodeCount: 0, readyCount: 0, pendingCount: 0, failedCount: 0, storageBytes: 0,
+};
+
+/** 每源拉取数量与存储占用（共享集在各源分别计入该源占用）。 */
+async function sourceStats(env: Env): Promise<Map<string, SourceStats>> {
+  const { results } = await env.DB.prepare(
+    `SELECT se.source_id AS source_id,
+            COUNT(*) AS episode_count,
+            SUM(CASE WHEN a.status = 'ready' AND a.cached = 1 THEN 1 ELSE 0 END) AS ready_count,
+            SUM(CASE WHEN a.status IN ('pending', 'downloading') OR a.id IS NULL THEN 1 ELSE 0 END) AS pending_count,
+            SUM(CASE WHEN a.status = 'failed' THEN 1 ELSE 0 END) AS failed_count,
+            COALESCE(SUM(CASE WHEN a.status = 'ready' AND a.cached = 1 THEN a.size ELSE 0 END), 0) AS storage_bytes
+     FROM source_episodes se
+     LEFT JOIN audio a ON a.episode_id = se.episode_id
+     GROUP BY se.source_id`,
+  ).all<{
+    source_id: string; episode_count: number; ready_count: number;
+    pending_count: number; failed_count: number; storage_bytes: number;
+  }>();
+  return new Map(results.map((r) => [r.source_id, {
+    episodeCount: r.episode_count ?? 0,
+    readyCount: r.ready_count ?? 0,
+    pendingCount: r.pending_count ?? 0,
+    failedCount: r.failed_count ?? 0,
+    storageBytes: r.storage_bytes ?? 0,
+  }]));
+}
+
+async function sourceView(
+  env: Env, source: SourceRow, origin: string, stats?: SourceStats,
+) {
   const token = await deriveToken(env.TOKEN_SECRET, source.id, source.token_version);
   return {
     ...source,
     rssUrl: `${origin}/rss/${source.id}/${token}.xml`,
+    stats: stats ?? EMPTY_STATS,
   };
 }
 
@@ -128,8 +176,11 @@ export async function handleApi(
       const { results } = await env.DB.prepare(
         "SELECT * FROM sources ORDER BY created_at ASC",
       ).all<SourceRow>();
+      const stats = await sourceStats(env);
       const views = [];
-      for (const s of results) views.push(await sourceView(env, s, origin));
+      for (const s of results) {
+        views.push(await sourceView(env, s, origin, stats.get(s.id)));
+      }
       return json({ sources: views });
     }
 
@@ -138,7 +189,10 @@ export async function handleApi(
         type?: SourceType;
         input?: string;
         title?: string;
+        keepLimit?: unknown;
       };
+      const keep = parseKeepLimit(body.keepLimit);
+      if (!keep.ok) return json({ error: keep.error }, 400);
       const type = body.type;
       if (type !== "up" && type !== "fav" && type !== "watchlater") {
         return json({ error: "type 必须是 up/fav/watchlater" }, 400);
@@ -176,10 +230,10 @@ export async function handleApi(
       const id = randomId();
       try {
         await env.DB.prepare(
-          `INSERT INTO sources (id, type, external_id, title, cover, enabled, token_version, created_at)
-           VALUES (?, ?, ?, ?, ?, 1, 1, ?)`,
+          `INSERT INTO sources (id, type, external_id, title, cover, enabled, token_version, keep_limit, created_at)
+           VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)`,
         )
-          .bind(id, type, externalId, title, cover, nowSeconds())
+          .bind(id, type, externalId, title, cover, keep.value, nowSeconds())
           .run();
       } catch {
         return json({ error: "该订阅源已存在" }, 409);
@@ -187,8 +241,15 @@ export async function handleApi(
       const source = await env.DB.prepare("SELECT * FROM sources WHERE id = ?")
         .bind(id)
         .first<SourceRow>();
-      const sync = await dispatchGhSync(env);
-      return json({ source: await sourceView(env, source!, origin), sync }, 201);
+      // 所有 Action 由用户手动启动：加源不自动 dispatch，提示手动同步
+      return json({
+        source: await sourceView(env, source!, origin),
+        sync: {
+          dispatched: false,
+          manual: true,
+          message: "添加成功。同步不会自动启动，请手动点「同步」或「立即同步全部」拉取内容",
+        },
+      }, 201);
     }
 
     const sourceMatch = /^\/api\/sources\/([A-Za-z0-9]+)(\/.*)?$/.exec(path);
@@ -200,20 +261,51 @@ export async function handleApi(
       if (!source) return json({ error: "订阅源不存在" }, 404);
 
       if (!sub && method === "PATCH") {
-        const body = (await req.json()) as { enabled?: boolean; title?: string };
+        const body = (await req.json()) as {
+          enabled?: boolean; title?: string; keepLimit?: unknown;
+        };
+        const keep = body.keepLimit === undefined
+          ? { ok: true as const, value: source.keep_limit }
+          : parseKeepLimit(body.keepLimit);
+        if (!keep.ok) return json({ error: keep.error }, 400);
         await env.DB.prepare(
-          "UPDATE sources SET enabled = ?, title = ? WHERE id = ?",
+          "UPDATE sources SET enabled = ?, title = ?, keep_limit = ? WHERE id = ?",
         )
           .bind(
             body.enabled === undefined ? source.enabled : body.enabled ? 1 : 0,
             body.title?.trim() || source.title,
+            keep.value,
             id,
           )
           .run();
         const fresh = await env.DB.prepare("SELECT * FROM sources WHERE id = ?")
           .bind(id)
           .first<SourceRow>();
-        return json({ source: await sourceView(env, fresh!, origin) });
+        // 保留集数变化立即反映到 RSS；超范围候选由每日清理修剪，不自动触发同步
+        if (fresh && fresh.keep_limit !== source.keep_limit) {
+          await regenerateRss(env, fresh, origin);
+        }
+        const stats = await sourceStats(env);
+        return json({ source: await sourceView(env, fresh!, origin, stats.get(id)) });
+      }
+      if (sub === "/episodes" && method === "GET") {
+        const limit = Math.min(
+          Math.max(Number(url.searchParams.get("limit") ?? 500) || 500, 1), 1000,
+        );
+        const { results } = await env.DB.prepare(
+          `SELECT e.id, e.bvid, e.cid, e.title, e.cover, e.pubdate, e.duration,
+                  se.added_at, a.id AS audio_id, a.status AS audio_status,
+                  a.size, a.storage, a.cached, a.fetched_at, a.expires_at,
+                  a.error AS audio_error
+           FROM source_episodes se
+           JOIN episodes e ON e.id = se.episode_id
+           LEFT JOIN audio a ON a.episode_id = e.id
+           WHERE se.source_id = ?
+           ORDER BY ${sourceEpisodeOrderBy(source.type)}
+           LIMIT ?`,
+        ).bind(id, limit).all();
+        const stats = await sourceStats(env);
+        return json({ episodes: results, stats: stats.get(id) ?? EMPTY_STATS });
       }
       if (!sub && method === "DELETE") {
         // 级联删：仅属于该源的 episode/audio 一并删（R2/KV+DB），共享集保留
@@ -241,7 +333,7 @@ export async function handleApi(
     }
 
     if (path === "/api/cleanup" && method === "POST") {
-      // 手动触发存储清理：修剪每源最新 20 集 + 孤儿 + 到期 + 容量淘汰
+      // 手动触发存储清理：按每源 keep_limit 修剪候选 + 孤儿 + 到期 + 容量淘汰
       return json({ ok: true, ...(await cleanupStorage(env)) });
     }
 

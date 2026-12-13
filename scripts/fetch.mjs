@@ -10,10 +10,10 @@
 //   MAX_DOWNLOADS_PER_RUN / MAX_EXPAND_PER_SOURCE  可选上限（默认 50/15）
 //   SOURCE_ID     可选，只同步指定订阅源 id
 //
-// 行为：拉启用源与已存清单 -> UP/收藏夹只拉最新 15 个视频（第一页）、
-// 稍后再看全部条目但多 P 视频整条跳过（不建 episode 不下载不进 RSS）->
-// UP/收藏夹多 P 展开后最多 20 集候选（RSS 10 + 缓冲），
-// 稍后再看单 P 候选不限，
+// 行为：仅手动触发（schedule 定时触发直接退出，不抓取）->
+// 拉启用源与已存清单 -> 按每源 keepLimit 拉取（默认 RSS 10 集、
+// 候选 20 集；全部拉取则分页拉完），稍后再看多 P 视频整条跳过
+// （不建 episode 不下载不进 RSS）->
 // 超出不建 episode 不下载 -> 逐集先 POST 元数据再 PUT 音频落 R2 ->
 // 单源失败不影响其他源 -> 最后 POST report。节流 >=1.5s，风控退避有限重试。
 // 日志绝不打印 Cookie/token/带签名直链。
@@ -28,6 +28,15 @@ const MIN_INTERVAL_MS = 1500;
 const MAX_RETRIES = 3;
 export const MAX_VIDEOS_PER_SOURCE = 15;
 export const MAX_EPISODES_PER_SOURCE = 20;
+export const DEFAULT_KEEP_LIMIT = 10;
+export const KEEP_BUFFER_EPISODES = 10;
+
+/** 候选集上限：keepLimit null=全部不限；N -> N+10 缓冲；缺省按默认 10。 */
+export function candidateCapForKeep(keepLimit) {
+  return keepLimit === null
+    ? Infinity
+    : (keepLimit ?? DEFAULT_KEEP_LIMIT) + KEEP_BUFFER_EPISODES;
+}
 
 /** 只取最新 max 个视频条目（列表接口已按最新优先排序）。 */
 export function limitCandidates(items, max = MAX_VIDEOS_PER_SOURCE) {
@@ -274,13 +283,13 @@ class BiliClient {
     return { name: data.card?.name ?? `UP ${mid}`, face: data.card?.face ?? "" };
   }
 
-  async upVideos(mid) {
+  async upVideos(mid, maxVideos = MAX_VIDEOS_PER_SOURCE) {
     const items = [];
-    for (let pn = 1; pn <= 1; pn++) {
+    for (let pn = 1; items.length < maxVideos; pn++) {
       const data = await this.request(
         "/x/space/wbi/arc/search",
         {
-          mid, ps: MAX_VIDEOS_PER_SOURCE, tid: 0, pn, keyword: "", order: "pubdate",
+          mid, ps: 30, tid: 0, pn, keyword: "", order: "pubdate",
           platform: "web", web_location: 1550101, order_avoided: "true",
         },
         `https://space.bilibili.com/${mid}/video`, true,
@@ -288,9 +297,9 @@ class BiliClient {
       const vlist = data.list?.vlist ?? [];
       for (const v of vlist) items.push(normalizeVideo(v));
       const count = data.page?.count ?? 0;
-      if (vlist.length === 0 || pn * MAX_VIDEOS_PER_SOURCE >= count) break;
+      if (vlist.length === 0 || pn * 30 >= count) break;
     }
-    return limitCandidates(items.filter((i) => i.bvid));
+    return limitCandidates(items.filter((i) => i.bvid), maxVideos);
   }
 
   async videoPages(bvid) {
@@ -329,19 +338,19 @@ class BiliClient {
     return { title: data.title ?? "", cover: data.cover ?? "" };
   }
 
-  async favoriteVideos(mediaId) {
+  async favoriteVideos(mediaId, maxVideos = MAX_VIDEOS_PER_SOURCE) {
     const items = [];
-    for (let pn = 1; pn <= 1; pn++) {
+    for (let pn = 1; items.length < maxVideos; pn++) {
       const data = await this.request(
         "/x/v3/fav/resource/list",
-        { media_id: mediaId, pn, ps: MAX_VIDEOS_PER_SOURCE, order: "mtime", platform: "web" },
+        { media_id: mediaId, pn, ps: 20, order: "mtime", platform: "web" },
         "https://www.bilibili.com/", false,
       );
       const medias = data.medias ?? [];
       for (const m of medias) items.push(normalizeVideo(m));
       if (!data.has_more || medias.length === 0) break;
     }
-    return limitCandidates(items.filter((i) => i.bvid));
+    return limitCandidates(items.filter((i) => i.bvid), maxVideos);
   }
 
   async watchLater() {
@@ -484,7 +493,7 @@ async function syncSource(bili, ingest, source, budget) {
   };
   let items;
   if (source.type === "up") {
-    items = await bili.upVideos(source.externalId);
+    items = await bili.upVideos(source.externalId, candidateCapForKeep(source.keepLimit));
     // 补源标题/封面：UP 昵称 + 头像，report 回写覆盖占位值
     try {
       const info = await bili.upInfo(source.externalId);
@@ -492,7 +501,7 @@ async function syncSource(bili, ingest, source, budget) {
       if (info.face) result.cover = info.face;
     } catch { /* 昵称拉取失败不影响同步 */ }
   } else if (source.type === "fav") {
-    items = await bili.favoriteVideos(source.externalId);
+    items = await bili.favoriteVideos(source.externalId, candidateCapForKeep(source.keepLimit));
     try {
       const info = await bili.favoriteInfo(source.externalId);
       if (info.title) result.title = info.title;
@@ -513,11 +522,9 @@ async function syncSource(bili, ingest, source, budget) {
   }
 
   let expanded = 0;
-  // 候选上限：UP/收藏夹 20 集；稍后再看不限（全部展开，下载配额 50/轮分批补齐）
-  const episodeCap =
-    source.type === "watchlater" ? Infinity : MAX_EPISODES_PER_SOURCE;
-  const expandCap =
-    source.type === "watchlater" ? Infinity : budget.maxExpand;
+  // 候选上限：keepLimit + 10 缓冲；全部拉取不限（下载配额 50/轮分批补齐）
+  const episodeCap = candidateCapForKeep(source.keepLimit);
+  const expandCap = Math.max(budget.maxExpand, episodeCap);
   let candidates = 0;
   for (const item of items) {
     if (candidates >= episodeCap) break;
@@ -631,6 +638,11 @@ async function syncSource(bili, ingest, source, budget) {
 }
 
 async function main() {
+  // 所有 Action 由用户手动启动：定时 schedule 触发直接退出，不抓取不同步。
+  if (process.env.GITHUB_EVENT_NAME === "schedule") {
+    log("定时触发已禁用（同步只由用户手动启动），本次不执行");
+    return;
+  }
   const cookie = process.env.BILI_COOKIE ?? "";
   const token = process.env.INGEST_TOKEN || process.env.ADMIN_TOKEN || "";
   const base = process.env.WORKER_BASE || "";

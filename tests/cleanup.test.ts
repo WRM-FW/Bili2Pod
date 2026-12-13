@@ -69,8 +69,12 @@ function makeEnv() {
         .reduce((s, a) => s + Number(a.size ?? 0), 0);
       return { results: [{ total }], changes: 0 };
     }
-    if (q.startsWith("SELECT id, type FROM sources")) {
-      return { results: db.sources.map((s) => ({ id: s.id, type: s.type ?? "up" })), changes: 0 };
+    if (q.startsWith("SELECT id, type, keep_limit FROM sources")) {
+      return { results: db.sources.map((s) => ({
+        id: s.id, type: s.type ?? "up",
+        keep_limit: s.keep_limit === undefined
+          ? (s.type === "watchlater" ? null : 10) : s.keep_limit,
+      })), changes: 0 };
     }
     if (q.startsWith("DELETE FROM source_episodes") && q.includes("type = 'watchlater'")) {
       const wlIds = new Set(
@@ -338,7 +342,7 @@ test("修剪排序：收藏夹按加入时间保留，旧视频新加入不被�
   assert.equal(ctx.db.episodes.length, 20);
 });
 
-test("修剪跳过稍后再看：超 20 集全保留", async () => {
+test("修剪跳过全部拉取（keep_limit=null）：超 20 集全保留", async () => {
   const ctx = makeEnv();
   ctx.db.sources.push({ id: "wl", type: "watchlater" });
   for (let i = 0; i < 25; i++) {
@@ -373,4 +377,30 @@ test("稍后再看多 P 清理：解除关联、独占删对象、共享与单 P
     ctx.db.source_episodes.filter((x) => x.source_id === "wl").map((x) => x.episode_id),
     ["single"],
   );
+});
+
+test("修剪按自定义 keep_limit：保留 5 集 RSS -> 候选 15 集", async () => {
+  const ctx = makeEnv();
+  ctx.db.sources.push({ id: "s1", type: "up", keep_limit: 5 });
+  for (let i = 0; i < 20; i++) {
+    addEpisode(ctx, `k${i}`, 1000 + i);
+    link(ctx, "s1", `k${i}`);
+  }
+  const r = await cleanupStorage(ctx.env);
+  assert.equal(r.prunedAssociations, 5);
+  assert.equal(ctx.db.episodes.length, 15);
+  assert.ok(ctx.db.episodes.some((e) => e.id === "k19"));
+  assert.ok(!ctx.db.episodes.some((e) => e.id === "k4"));
+});
+
+test("修剪全部拉取的 UP 源不修剪", async () => {
+  const ctx = makeEnv();
+  ctx.db.sources.push({ id: "s1", type: "up", keep_limit: null });
+  for (let i = 0; i < 30; i++) {
+    addEpisode(ctx, `a${i}`, 1000 + i);
+    link(ctx, "s1", `a${i}`);
+  }
+  const r = await cleanupStorage(ctx.env);
+  assert.equal(r.prunedAssociations, 0);
+  assert.equal(ctx.db.episodes.length, 30);
 });

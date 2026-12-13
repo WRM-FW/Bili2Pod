@@ -203,3 +203,37 @@ export function sourceEpisodeOrderBy(type: string): string {
     ? "e.pubdate DESC, se.added_at DESC, se.rowid ASC"
     : "se.added_at DESC, se.rowid ASC, e.pubdate DESC";
 }
+
+// ---- 每源保留集数（用户自指定，2026-12-13） ----
+// keep_limit: null = 全部拉取；正整数 N = RSS 保留最新 N 集。
+// 候选集 = N + 缓冲（下载失败/未落盘时 RSS 仍能凑满 N 集；
+// 默认 10 -> 候选 20，与改造前行为一致，现有数据不丢）。
+
+export const DEFAULT_KEEP_LIMIT = 10;
+export const KEEP_BUFFER_EPISODES = 10;
+export const MAX_KEEP_LIMIT = 10000;
+
+/** 解析用户输入：undefined -> 默认 10；null/"all" -> 全部(null)；正整数 -> N；非法 -> undefined 哨兵用 {ok:false}。 */
+export function parseKeepLimit(
+  input: unknown,
+): { ok: true; value: number | null } | { ok: false; error: string } {
+  if (input === undefined) return { ok: true, value: DEFAULT_KEEP_LIMIT };
+  if (input === null || input === "all") return { ok: true, value: null };
+  const n = typeof input === "string" && /^\d+$/.test(input.trim())
+    ? Number(input.trim())
+    : input;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > MAX_KEEP_LIMIT) {
+    return { ok: false, error: `保留集数必须是 1-${MAX_KEEP_LIMIT} 的整数，或选择全部拉取` };
+  }
+  return { ok: true, value: n };
+}
+
+/** RSS 集数上限（SQLite LIMIT，-1 = 无上限）。 */
+export function rssLimitForKeep(keepLimit: number | null | undefined): number {
+  return keepLimit === undefined ? DEFAULT_KEEP_LIMIT : keepLimit === null ? -1 : keepLimit;
+}
+
+/** 候选集上限（抓取/修剪保留关联数）：全部 -> Infinity；N -> N + 缓冲。 */
+export function candidateCapForKeep(keepLimit: number | null | undefined): number {
+  return keepLimit === null ? Infinity : (keepLimit ?? DEFAULT_KEEP_LIMIT) + KEEP_BUFFER_EPISODES;
+}

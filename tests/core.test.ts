@@ -3,10 +3,11 @@ import { test } from "node:test";
 
 import { interpretNavLogin, mixinKey, normalizeVideo, signWbi } from "../src/bili.ts";
 import { md5 } from "../src/md5.ts";
-import { buildRssXml, rssLimitForType } from "../src/rss.ts";
+import { buildRssXml, rssLimitForKeep } from "../src/rss.ts";
 import type { SourceRow } from "../src/types.ts";
 import {
   cachePriorityForSourceType,
+  candidateCapForKeep,
   decryptText,
   deriveToken,
   encryptText,
@@ -15,6 +16,7 @@ import {
   isExpired,
   parseDurationString,
   parseRange,
+  parseKeepLimit,
   parseUpInput,
   sourceEpisodeOrderBy,
 } from "../src/util.ts";
@@ -156,7 +158,7 @@ test("RSS 生成：guid 稳定、enclosure 真实大小、itunes:block", () => {
   assert.match(xml, /<itunes:episodeType>full<\/itunes:episodeType>/);
   assert.match(xml, /<description>简介\n\n原视频：https:\/\/www\.bilibili\.com\/video\/BV18eyUzJEHm<\/description>/);
   assert.match(xml, /<itunes:summary>简介\n\n原视频：https:\/\/www\.bilibili\.com\/video\/BV18eyUzJEHm<\/itunes:summary>/);
-  assert.match(xml, /bili2pod-rss-v11/);
+  assert.match(xml, /bili2pod-rss-v12/);
   assert.doesNotMatch(xml, /\/cover\//);
 });
 
@@ -203,7 +205,7 @@ test("RSS pubDate：稍后再看用加入时间，UP 用发布时间", () => {
   };
   const base: SourceRow = {
     id: "src1", type: "watchlater", external_id: "watchlater", title: "稍后再看",
-    cover: "", enabled: 1, token_version: 1,
+    cover: "", enabled: 1, token_version: 1, keep_limit: null,
     created_at: 0, last_sync_at: null, last_error: null,
   };
   const wl = buildRssXml(base, [ep], "https://example.com", "tok");
@@ -212,8 +214,26 @@ test("RSS pubDate：稍后再看用加入时间，UP 用发布时间", () => {
   assert.match(up, /<pubDate>Tue, 14 Nov 2023 22:13:20 GMT<\/pubDate>/);
 });
 
-test("RSS 集数上限：稍后再看不限，UP/收藏夹 10 集", () => {
-  assert.equal(rssLimitForType("watchlater"), -1);
-  assert.equal(rssLimitForType("up"), 10);
-  assert.equal(rssLimitForType("fav"), 10);
+test("保留集数：默认10、全部、自定义与非法输入", () => {
+  assert.deepEqual(parseKeepLimit(undefined), { ok: true, value: 10 });
+  assert.deepEqual(parseKeepLimit(null), { ok: true, value: null });
+  assert.deepEqual(parseKeepLimit("all"), { ok: true, value: null });
+  assert.deepEqual(parseKeepLimit(25), { ok: true, value: 25 });
+  assert.deepEqual(parseKeepLimit("5"), { ok: true, value: 5 });
+  assert.equal(parseKeepLimit(0).ok, false);
+  assert.equal(parseKeepLimit(-3).ok, false);
+  assert.equal(parseKeepLimit(1.5).ok, false);
+  assert.equal(parseKeepLimit("abc").ok, false);
+  assert.equal(parseKeepLimit(10001).ok, false);
+});
+
+test("RSS/候选上限按 keep_limit：全部不限，N 集 RSS + 10 缓冲候选", () => {
+  assert.equal(rssLimitForKeep(null), -1);
+  assert.equal(rssLimitForKeep(10), 10);
+  assert.equal(rssLimitForKeep(25), 25);
+  assert.equal(rssLimitForKeep(undefined), 10);
+  assert.equal(candidateCapForKeep(null), Infinity);
+  assert.equal(candidateCapForKeep(10), 20);
+  assert.equal(candidateCapForKeep(5), 15);
+  assert.equal(candidateCapForKeep(undefined), 20);
 });
