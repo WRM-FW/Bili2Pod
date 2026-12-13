@@ -271,7 +271,7 @@ input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-
   background:linear-gradient(160deg,rgba(10,124,255,.22),rgba(90,200,255,.14));
   box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 10px 24px -14px rgba(10,124,255,.6)}
 .sync-card h3{margin:0;font-size:15px;font-weight:680;letter-spacing:-.01em}
-.sync-card p{margin:3px 0 0;font-size:12.5px;color:var(--muted)}
+.sync-card p{margin:3px 0 0;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
 
 /* source cards */
 .list{display:grid;gap:14px}
@@ -381,10 +381,13 @@ td.idx{color:var(--faint);font-variant-numeric:tabular-nums;width:34px}
 
 /* modal */
 .backdrop{position:fixed;inset:0;z-index:200;display:grid;place-items:center;padding:20px;
-  background:rgba(6,14,28,.42);animation:fade .28s ease both;
+  background:rgba(6,14,28,.52);animation:fade .28s ease both;
+  -webkit-backdrop-filter:blur(10px) saturate(140%);backdrop-filter:blur(10px) saturate(140%);
   overflow-y:auto}
 @keyframes fade{from{opacity:0}to{opacity:1}}
 .modal{width:min(520px,100%);padding:24px 24px 20px;border-radius:30px;--r-card:30px;--blur:34px;
+  --glass-bg:rgba(248,250,253,.94);--glass-bg-2:rgba(255,255,255,.97);--glass-bg-3:rgba(255,255,255,.9);
+  --well:rgba(14,28,52,.07);--well-2:rgba(14,28,52,.11);
   animation:modalIn .46s cubic-bezier(.2,1.3,.35,1) both;max-height:calc(100dvh - 40px);
   overflow-y:auto}
 @keyframes modalIn{from{opacity:0;transform:translateY(16px) scale(.95)}to{opacity:1;transform:none}}
@@ -564,9 +567,6 @@ footer.page-foot a:hover{color:var(--text)}
 
     <div class="spacer"></div>
     <span class="chip live" id="loginChip" title="已通过 ADMIN_TOKEN 鉴权"><span class="dot"></span>已连接</span>
-    <button class="btn icon md" id="refreshBtn" aria-label="刷新数据" title="刷新数据">
-      <svg class="ic"><use href="#i-sync"/></svg>
-    </button>
   </header>
 
   <main class="views">
@@ -586,7 +586,6 @@ footer.page-foot a:hover{color:var(--text)}
             <div class="kv"><b id="kvEps">0</b><small>节目总数</small></div>
             <div class="kv"><b id="kvReady">0</b><small>已落盘</small></div>
             <div class="kv"><b id="kvPending">0</b><small>待下载</small></div>
-            <div class="kv" id="kvKVWrap"><b id="kvKV">0</b><small>KV 缓存</small></div>
           </div>
         </article>
 
@@ -623,7 +622,7 @@ footer.page-foot a:hover{color:var(--text)}
         <div class="row wrap" style="gap:16px">
           <svg class="ic lg faint"><use href="#i-clock"/></svg>
           <div class="grow"><div id="lastRunTitle" style="font-size:14px;font-weight:640">尚无同步记录</div>
-          <div class="mini-note" id="lastRunDesc" style="margin-top:4px">每晚 23:30 自动同步，或点上方「立即同步全部」。</div></div>
+          <div class="mini-note" id="lastRunDesc" style="margin-top:4px;overflow-wrap:anywhere">每晚 23:30 自动同步，或点上方「立即同步全部」。</div></div>
           <span class="badge" id="lastRunBadge">—</span>
         </div>
       </article>
@@ -863,6 +862,13 @@ function wireSeg(seg) {
   requestAnimationFrame(move);
   setTimeout(move, 120);
 }
+function snapLens(seg) {
+  if (!seg || !seg._moveLens) return;
+  const lens = seg.querySelector('.seg-lens');
+  if (lens) lens.style.transition = 'none';
+  seg._moveLens();
+  requestAnimationFrame(() => { if (lens) lens.style.transition = ''; });
+}
 function segValue(seg) {
   const b = seg && seg.querySelector('button[aria-selected="true"]');
   return b ? b.dataset.value : null;
@@ -908,7 +914,6 @@ function renderStats() {
   $('#kvEps').textContent = fmtNum(episodes);
   $('#kvReady').textContent = fmtNum(ready);
   $('#kvPending').textContent = fmtNum(pending);
-  $('#kvKV').textContent = fmtBytes(s.kvUsedBytes || 0);
   $('#srcTotal').textContent = fmtNum(srcCount);
   $('#srcTypes').innerHTML = [
     ['up', 'UP 主', byType.up || 0],
@@ -1021,7 +1026,7 @@ function sourceCard(s) {
     </div>
 
     <div class="src-actions">
-      <div class="keep">
+      <div class="keep" data-orig-mode="${mode}" data-orig-value="${kp === null ? 'all' : Number(kp)}">
         <div class="seg tiny" data-seg data-keep="${esc(s.id)}">
           <span class="seg-lens"></span>
           <button data-value="10" aria-selected="${mode === '10'}">10 集</button>
@@ -1030,7 +1035,7 @@ function sourceCard(s) {
         </div>
         <input class="field num" type="number" min="1" max="10000" value="${mode === 'custom' ? Number(kp) : 20}"
                ${mode === 'custom' ? '' : 'hidden'} aria-label="自定义保留集数" style="width:72px;height:34px;border-radius:10px;padding:0 8px;text-align:center">
-        <button class="btn sm" data-act="saveKeep" data-id="${esc(s.id)}">保存</button>
+        <button class="btn sm primary" data-act="saveKeep" data-id="${esc(s.id)}" hidden>保存</button>
       </div>
       <span style="flex:1"></span>
       <button class="btn icon sm" data-act="sync" data-id="${esc(s.id)}" title="同步该源" aria-label="同步该源">
@@ -1176,6 +1181,8 @@ function openModal(id) {
   const m = document.getElementById(id);
   if (!m) return;
   m.hidden = false;
+  requestAnimationFrame(moveAllLenses);
+  setTimeout(moveAllLenses, 80);
   return m;
 }
 function closeModal(id) {
@@ -1383,6 +1390,8 @@ function applyType(t) {
 function updateKeepHint() {
   const v = segValue($('#keepSeg'));
   $('#keepCustom').hidden = v !== 'custom';
+  const fixLens = () => snapLens($('#keepSeg'));
+  requestAnimationFrame(fixLens); setTimeout(fixLens, 460);
   if (v === '10') $('#keepHint').textContent = 'RSS 显示最新 10 集，候选抓取 20 集。';
   else if (v === 'all') $('#keepHint').textContent = '全部拉取：RSS 包含已抓取的所有集数。';
   else $('#keepHint').textContent = 'RSS 显示最新 ' + ($('#keepCustom').value || 20) + ' 集，候选多抓 10 集。';
@@ -1499,13 +1508,6 @@ async function saveGh() {
 /* ── wiring ── */
 $('#loginBtn').addEventListener('click', doLogin);
 $('#adminToken').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
-$('#refreshBtn').addEventListener('click', async () => {
-  const b = $('#refreshBtn');
-  b.classList.add('loading');
-  await loadAll();
-  b.classList.remove('loading');
-  toast('数据已刷新', 'ok', 1400);
-});
 $('#tabSeg').addEventListener('segchange', (e) => switchView(e.detail.value));
 $('#dock').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-view]');
@@ -1517,12 +1519,30 @@ $('#searchInput').addEventListener('input', (e) => {
   renderSources();
 });
 $('#sourceList').addEventListener('click', sourceAction);
+function updateKeepSave(keepEl) {
+  if (!keepEl) return;
+  const seg = keepEl.querySelector('.seg[data-keep]');
+  const num = keepEl.querySelector('.num');
+  const btn = keepEl.querySelector('[data-act="saveKeep"]');
+  if (!seg || !btn) return;
+  const v = segValue(seg);
+  const cur = v === 'all' ? 'all' : v === '10' ? '10' : String(Number(num && num.value));
+  btn.hidden = cur === String(keepEl.dataset.origValue);
+}
 $('#sourceList').addEventListener('segchange', (e) => {
   const seg = e.target.closest('.seg[data-keep]');
   if (!seg) return;
   const num = seg.parentElement.querySelector('.num');
   if (num) num.hidden = e.detail.value !== 'custom';
-  if (e.detail.value === 'custom') num.focus();
+  updateKeepSave(seg.parentElement);
+  requestAnimationFrame(() => snapLens(seg));
+  setTimeout(() => snapLens(seg), 460);
+  if (e.detail.value === 'custom' && num) num.focus();
+});
+$('#sourceList').addEventListener('input', (e) => {
+  if (e.target.classList && e.target.classList.contains('num')) {
+    updateKeepSave(e.target.closest('.keep'));
+  }
 });
 $('#typeSeg').addEventListener('segchange', (e) => applyType(e.detail.value));
 $('#keepSeg').addEventListener('segchange', updateKeepHint);
