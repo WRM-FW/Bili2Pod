@@ -143,22 +143,34 @@ function makeEnv() {
       db.episodes = db.episodes.filter((e) => ref.has(e.id));
       return { results: [], changes: before - db.episodes.length };
     }
+    if (q.startsWith("SELECT episode_id FROM source_episodes")) {
+      return { results: [...exclusiveIds(args[0] as string)].map((episode_id) => ({ episode_id })), changes: 0 };
+    }
     if (q.includes("FROM audio") && q.includes("episode_id IN (SELECT episode_id FROM source_episodes")) {
       const ex = exclusiveIds(args[0] as string);
       return { results: db.audio.filter((a) => ex.has(a.episode_id)), changes: 0 };
+    }
+    if (q.startsWith("SELECT") && q.includes("FROM audio") && q.includes("episode_id IN (?")) {
+      const ids = new Set(args);
+      return { results: db.audio.filter((a) => ids.has(a.episode_id)), changes: 0 };
     }
     if (q.includes("COUNT(*)") && q.includes("FROM episodes WHERE id IN")) {
       const ex = exclusiveIds(args[0] as string);
       return { results: [{ n: db.episodes.filter((e) => ex.has(e.id)).length }], changes: 0 };
     }
     if (q.startsWith("DELETE FROM audio WHERE episode_id IN")) {
-      const ex = exclusiveIds(args[0] as string);
+      const ex = q.includes("SELECT") ? exclusiveIds(args[0] as string) : new Set(args);
       const before = db.audio.length;
       db.audio = db.audio.filter((a) => !ex.has(a.episode_id));
       return { results: [], changes: before - db.audio.length };
     }
     if (q.startsWith("DELETE FROM episodes WHERE id IN")) {
-      const ex = exclusiveIds(args[0] as string);
+      const ex = q.includes("SELECT") ? exclusiveIds(args[0] as string) : new Set(args);
+      // 外键：source_episodes/audio 仍引用时 D1 报 FOREIGN KEY constraint failed
+      if (db.source_episodes.some((r) => ex.has(r.episode_id)) ||
+          db.audio.some((a) => ex.has(a.episode_id))) {
+        throw new Error("D1_ERROR: FOREIGN KEY constraint failed");
+      }
       const before = db.episodes.length;
       db.episodes = db.episodes.filter((e) => !ex.has(e.id));
       return { results: [], changes: before - db.episodes.length };
@@ -173,6 +185,10 @@ function makeEnv() {
       return { results: [], changes: before - db.source_episodes.length };
     }
     if (q.startsWith("DELETE FROM sources")) {
+      if (db.source_episodes.some((r) => r.source_id === args[0]) ||
+          db.rss_cache.some((r) => r.source_id === args[0])) {
+        throw new Error("D1_ERROR: FOREIGN KEY constraint failed");
+      }
       db.sources = db.sources.filter((r) => r.id !== args[0]);
       return { results: [], changes: 1 };
     }
@@ -272,6 +288,24 @@ test("删源级联：独占集删对象+DB，共享集保留", async () => {
   assert.ok(ctx.r2.has("audio/shared.m4a"));
   assert.equal(ctx.db.rss_cache.length, 0);
   assert.equal(ctx.db.source_episodes.length, 2);
+});
+
+test("删收藏夹源回归：独占集+共享集+rss_cache 不触发外键失败", async () => {
+  const ctx = makeEnv();
+  ctx.db.sources.push({ id: "fav1", type: "fav" }, { id: "wl", type: "watchlater" });
+  ctx.db.rss_cache.push({ source_id: "fav1" }, { source_id: "wl" });
+  for (let i = 0; i < 15; i++) {
+    addEpisode(ctx, `f${i}`, 5000 + i, 100);
+    link(ctx, "fav1", `f${i}`, 9000 - i);
+  }
+  link(ctx, "wl", "f0"); // 共享集保留
+  const r = await deleteSourceCascade(ctx.env, "fav1");
+  assert.equal(r.deletedEpisodes, 14);
+  assert.deepEqual(ctx.db.sources.map((s) => s.id), ["wl"]);
+  assert.deepEqual(ctx.db.episodes.map((e) => e.id), ["f0"]);
+  assert.ok(ctx.r2.has("audio/f0.m4a") && !ctx.r2.has("audio/f1.m4a"));
+  assert.deepEqual(ctx.db.rss_cache.map((x) => x.source_id), ["wl"]);
+  assert.equal(ctx.db.source_episodes.length, 1);
 });
 
 test("修剪+孤儿：每源留最新20，共享保留，孤儿删对象", async () => {

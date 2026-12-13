@@ -263,35 +263,55 @@ export async function deleteSourceCascade(
   env: Env,
   sourceId: string,
 ): Promise<{ deletedEpisodes: number; freedBytes: number }> {
-  const exclusive = `SELECT episode_id FROM source_episodes
+  const { results: exclusiveRows } = await env.DB.prepare(
+    `SELECT episode_id FROM source_episodes
      WHERE source_id = ?
        AND episode_id NOT IN (
          SELECT episode_id FROM source_episodes WHERE source_id != ?
-       )`;
-  const { results: audioRows } = await env.DB.prepare(
-    `SELECT ${AUDIO_COLS} FROM audio WHERE episode_id IN (${exclusive})`,
+       )`,
   )
     .bind(sourceId, sourceId)
-    .all<AudioObjectRow>();
-  const epCount = await env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM episodes WHERE id IN (${exclusive})`,
-  )
-    .bind(sourceId, sourceId)
-    .first<{ n: number }>();
+    .all<{ episode_id: string }>();
+  const exclusiveIds = exclusiveRows.map((r) => r.episode_id);
+  const audioRows: AudioObjectRow[] = [];
+  for (let i = 0; i < exclusiveIds.length; i += 50) {
+    const chunk = exclusiveIds.slice(i, i + 50);
+    const { results } = await env.DB.prepare(
+      `SELECT ${AUDIO_COLS} FROM audio WHERE episode_id IN (${chunk.map(() => "?").join(",")})`,
+    )
+      .bind(...chunk)
+      .all<AudioObjectRow>();
+    audioRows.push(...results);
+  }
   const freedBytes = await deleteAudioObjects(env, audioRows);
-  // 顺序关键：先用子查询删 audio/episodes，再删关联与源本身
-  await env.DB.batch([
-    env.DB.prepare(`DELETE FROM audio WHERE episode_id IN (${exclusive})`).bind(
-      sourceId, sourceId,
-    ),
-    env.DB.prepare(`DELETE FROM episodes WHERE id IN (${exclusive})`).bind(
-      sourceId, sourceId,
-    ),
-    env.DB.prepare("DELETE FROM rss_cache WHERE source_id = ?").bind(sourceId),
+  // 顺序关键（外键）：audio.episode_id 与 source_episodes.episode_id 都引用
+  // episodes，source_episodes/rss_cache 引用 sources。独占集 ID 已物化，
+  // 必须先删 audio 与关联行，再删 episodes，最后删 rss_cache 与源本身；
+  // 若先删 episodes，关联行仍引用会触发 FOREIGN KEY constraint failed。
+  const stmts = [];
+  for (let i = 0; i < exclusiveIds.length; i += 50) {
+    const chunk = exclusiveIds.slice(i, i + 50);
+    const marks = chunk.map(() => "?").join(",");
+    stmts.push(
+      env.DB.prepare(`DELETE FROM audio WHERE episode_id IN (${marks})`).bind(...chunk),
+    );
+  }
+  stmts.push(
     env.DB.prepare("DELETE FROM source_episodes WHERE source_id = ?").bind(sourceId),
+  );
+  for (let i = 0; i < exclusiveIds.length; i += 50) {
+    const chunk = exclusiveIds.slice(i, i + 50);
+    const marks = chunk.map(() => "?").join(",");
+    stmts.push(
+      env.DB.prepare(`DELETE FROM episodes WHERE id IN (${marks})`).bind(...chunk),
+    );
+  }
+  stmts.push(
+    env.DB.prepare("DELETE FROM rss_cache WHERE source_id = ?").bind(sourceId),
     env.DB.prepare("DELETE FROM sources WHERE id = ?").bind(sourceId),
-  ]);
-  return { deletedEpisodes: epCount?.n ?? 0, freedBytes };
+  );
+  await env.DB.batch(stmts);
+  return { deletedEpisodes: exclusiveIds.length, freedBytes };
 }
 
 /**
