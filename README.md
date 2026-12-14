@@ -1,5 +1,17 @@
 # Bili2Pod
 
+<p align="center">
+  <a href="README_EN.md">English</a> · <strong>简体中文</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/WRM-FW/Bili2Pod/actions/workflows/sync.yml"><img src="https://github.com/WRM-FW/Bili2Pod/actions/workflows/sync.yml/badge.svg" alt="Sync workflow"></a>
+  <a href="https://github.com/WRM-FW/Bili2Pod/blob/main/LICENSE"><img src="https://img.shields.io/github/license/WRM-FW/Bili2Pod" alt="License"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white" alt="Node.js 20+"></a>
+  <a href="https://developers.cloudflare.com/workers/"><img src="https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white" alt="Cloudflare Workers"></a>
+  <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-Remote%20Server-6E56CF" alt="Remote MCP Server"></a>
+</p>
+
 Bili2Pod 是一个自托管的私人播客工具：把哔哩哔哩（B 站）UP 主投稿、个人收藏夹和「稍后再看」转换成各自独立的 RSS 订阅源，音频以 AAC 保存到自己的 Cloudflare R2，再用 Apple Podcasts 等支持 RSS 的播客客户端通过 URL 订阅收听。
 
 它面向个人使用，不需要自己维护一台常驻服务器。抓取由 GitHub Actions 定时运行，Cloudflare Worker 负责数据写入、RSS 和音频播放。日常控制推荐通过云端 MCP Server 交给 AI Agent 完成（查状态、加源、改保留集数、触发同步），手机上没电脑也能用；网页管理后台作为辅助，用于登录配置、复制 RSS 等操作。
