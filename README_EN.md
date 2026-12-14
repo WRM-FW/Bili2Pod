@@ -1,5 +1,17 @@
 # Bili2Pod
 
+<p align="center">
+  <a href="README.md">简体中文</a> · <strong>English</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/WRM-FW/Bili2Pod/actions/workflows/sync.yml"><img src="https://github.com/WRM-FW/Bili2Pod/actions/workflows/sync.yml/badge.svg" alt="Sync workflow"></a>
+  <a href="https://github.com/WRM-FW/Bili2Pod/blob/main/LICENSE"><img src="https://img.shields.io/github/license/WRM-FW/Bili2Pod" alt="License"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white" alt="Node.js 20+"></a>
+  <a href="https://developers.cloudflare.com/workers/"><img src="https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white" alt="Cloudflare Workers"></a>
+  <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-Remote%20Server-6E56CF" alt="Remote MCP Server"></a>
+</p>
+
 Bili2Pod is a self-hosted, personal podcast tool that turns Bilibili creators, personal favorites folders, and the "Watch Later" list into separate private RSS feeds. Audio is stored as AAC files in your own Cloudflare R2 bucket. You can then subscribe to these feeds in Apple Podcasts or any other podcast app that supports RSS.
 
 Bili2Pod is designed for individual use and does not require an always-on server. GitHub Actions handles scheduled fetching, while a Cloudflare Worker handles data ingestion, RSS generation, and audio delivery. For everyday management, the recommended approach is to connect the remote MCP Server to an AI agent. You can check status, add sources, change retention limits, and trigger synchronization using natural language—even from a phone. The web dashboard is available for initial setup and supplementary tasks such as configuring credentials and copying RSS URLs.
