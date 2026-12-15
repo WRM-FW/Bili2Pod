@@ -5,7 +5,7 @@
 // - 只增不删：源中移除/接口失败绝不删除已收录节目；
 // - 一源失败不影响其他源，错误记 sources.last_error；
 // - 下载失败重试上限 3 次（audio.attempts），之后保留 failed 待人工/下轮；
-// - 存储清理见 cleanup.ts：每源候选 keep_limit+10、孤儿全删、30 天到期删副本、
+// - 存储清理见 cleanup.ts：每源候选 keep_limit+2、孤儿全删、30 天到期删副本、
 //   R2 > 9GB 最旧优先淘汰（含未满 30 天）删到 ≤8.5GB。
 
 import { WorkflowEntrypoint } from "cloudflare:workers";
@@ -70,7 +70,7 @@ export async function syncSource(
   const now = nowSeconds();
   let added = 0;
   let expanded = 0;
-  // 候选上限：keep_limit + 10 缓冲；全部拉取（null）不限
+  // 候选上限：keep_limit + 2 缓冲；全部拉取（null）不限
   const episodeCap = candidateCapForKeep(source.keep_limit);
   let candidates = 0;
 
@@ -208,7 +208,7 @@ export async function downloadOne(
     .bind(audioId)
     .first<EpisodeRow & { audio_id: string; status: string; attempts: number }>();
   if (!row) return { ok: false, error: "audio 记录不存在" };
-  if (row.status === "ready") return { ok: true };
+  if (row.status === "ready" || row.status === "skipped") return { ok: true };
   await env.DB.prepare(
     "UPDATE audio SET status = 'downloading', attempts = attempts + 1 WHERE id = ?",
   )

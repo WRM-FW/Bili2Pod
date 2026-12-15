@@ -224,11 +224,11 @@ export function sourceEpisodeOrderBy(type: string): string {
 
 // ---- 每源保留集数（用户自指定，2026-12-13） ----
 // keep_limit: null = 全部拉取；正整数 N = RSS 保留最新 N 集。
-// 候选集 = N + 缓冲（下载失败/未落盘时 RSS 仍能凑满 N 集；
-// 默认 10 -> 候选 20，与改造前行为一致，现有数据不丢）。
+// 候选集 = N + 2 缓冲（2026-12-15 用户定版：原 N+10 改 N+2，
+// 下载失败/跳过时 RSS 仍有 2 集替补；默认 10 -> 候选 12）。
 
 export const DEFAULT_KEEP_LIMIT = 10;
-export const KEEP_BUFFER_EPISODES = 10;
+export const KEEP_BUFFER_EPISODES = 2;
 export const MAX_KEEP_LIMIT = 10000;
 
 /** 解析用户输入：undefined -> 默认 10；null/"all" -> 全部(null)；正整数 -> N；非法 -> undefined 哨兵用 {ok:false}。 */

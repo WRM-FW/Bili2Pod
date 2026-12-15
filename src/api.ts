@@ -82,11 +82,12 @@ export interface SourceStats {
   readyCount: number;
   pendingCount: number;
   failedCount: number;
+  skippedCount: number;
   storageBytes: number;
 }
 
 const EMPTY_STATS: SourceStats = {
-  episodeCount: 0, readyCount: 0, pendingCount: 0, failedCount: 0, storageBytes: 0,
+  episodeCount: 0, readyCount: 0, pendingCount: 0, failedCount: 0, skippedCount: 0, storageBytes: 0,
 };
 
 /** 每源拉取数量与存储占用（共享集在各源分别计入该源占用）。 */
@@ -97,19 +98,21 @@ async function sourceStats(env: Env): Promise<Map<string, SourceStats>> {
             SUM(CASE WHEN a.status = 'ready' AND a.cached = 1 THEN 1 ELSE 0 END) AS ready_count,
             SUM(CASE WHEN a.status IN ('pending', 'downloading') OR a.id IS NULL THEN 1 ELSE 0 END) AS pending_count,
             SUM(CASE WHEN a.status = 'failed' THEN 1 ELSE 0 END) AS failed_count,
+            SUM(CASE WHEN a.status = 'skipped' THEN 1 ELSE 0 END) AS skipped_count,
             COALESCE(SUM(CASE WHEN a.status = 'ready' AND a.cached = 1 THEN a.size ELSE 0 END), 0) AS storage_bytes
      FROM source_episodes se
      LEFT JOIN audio a ON a.episode_id = se.episode_id
      GROUP BY se.source_id`,
   ).all<{
     source_id: string; episode_count: number; ready_count: number;
-    pending_count: number; failed_count: number; storage_bytes: number;
+    pending_count: number; failed_count: number; skipped_count: number; storage_bytes: number;
   }>();
   return new Map(results.map((r) => [r.source_id, {
     episodeCount: r.episode_count ?? 0,
     readyCount: r.ready_count ?? 0,
     pendingCount: r.pending_count ?? 0,
     failedCount: r.failed_count ?? 0,
+    skippedCount: r.skipped_count ?? 0,
     storageBytes: r.storage_bytes ?? 0,
   }]));
 }

@@ -352,6 +352,7 @@ td.idx{color:var(--faint);font-variant-numeric:tabular-nums;width:34px}
 .badge.ready{color:var(--ok);background:var(--ok-bg)}
 .badge.pending,.badge.downloading{color:var(--warn);background:var(--warn-bg)}
 .badge.failed,.badge.expired{color:var(--err);background:var(--err-bg)}
+.badge.skipped{color:var(--muted);background:var(--well-2)}
 .ep-foot{padding:11px 2px 10px;font-size:11.5px;color:var(--faint);display:flex;gap:6px;flex-wrap:wrap}
 
 /* empty */
@@ -771,7 +772,7 @@ footer.page-foot a:hover{color:var(--text)}
           </div>
           <input class="field" id="keepCustom" type="number" min="1" max="10000" value="20" hidden style="width:78px;height:32px;border-radius:10px;padding:0 8px;text-align:center">
         </div>
-        <p class="mini-note" id="keepHint">RSS 显示最新 10 集，候选抓取 20 集。</p>
+        <p class="mini-note" id="keepHint">RSS 显示最新 10 集，候选抓取 12 集。</p>
       </div>
       <div class="hintline"><svg class="ic sm"><use href="#i-spark"/></svg><span id="addHint">一个 UP 主 = 一条独立 RSS，多 P 视频按分 P 展开。</span></div>
     </div>
@@ -899,7 +900,10 @@ const fmtDur = (s) => {
 const typeName = { up: 'UP 主', fav: '收藏夹', watchlater: '稍后再看' };
 const typeTag = { up: 'UP', fav: '收藏夹', watchlater: '稍后再看' };
 const keepLabel = (k) => (k === null ? '全部拉取' : '保留 ' + (k ?? 10) + ' 集');
-const statusName = { ready: '已落盘', pending: '待下载', downloading: '下载中', failed: '失败', expired: '已过期' };
+const statusName = { ready: '已落盘', pending: '待下载', downloading: '下载中', failed: '失败', expired: '已过期', skipped: '已跳过' };
+const epStatusLabel = (e) => e.audio_status === 'skipped'
+  ? (/充电|付费/.test(e.audio_error || '') ? '充电/付费' : '体积超限')
+  : (statusName[e.audio_status] || e.audio_status || '待下载');
 
 /* ── http ── */
 async function api(path, opts = {}) {
@@ -1094,6 +1098,7 @@ function sourceCard(s) {
       <div class="kv"><b>${fmtNum(st.readyCount)}</b><small>已落盘</small></div>
       <div class="kv"><b>${fmtNum(st.pendingCount)}</b><small>待下载</small></div>
       <div class="kv"><b>${fmtNum(st.failedCount)}</b><small>失败</small></div>
+      <div class="kv"><b>${fmtNum(st.skippedCount)}</b><small>跳过</small></div>
       <div class="kv"><b style="font-size:17px">${fmtBytes(st.storageBytes)}</b><small>占用</small></div>
     </div>
 
@@ -1179,11 +1184,11 @@ function renderEpisodes(id) {
           <span class="ep-sub">${esc(e.bvid)} · ${fmtTime(e.pubdate).slice(0, 10)}</span></td>
         <td class="r hide-s">${fmtDur(e.duration)}</td>
         <td class="r hide-s">${e.cached && e.audio_status === 'ready' ? fmtBytes(e.size) : '—'}</td>
-        <td class="r"><span class="badge ${esc(e.audio_status || 'pending')}">${esc(statusName[e.audio_status] || e.audio_status || '待下载')}</span></td>
+        <td class="r"><span class="badge ${esc(e.audio_status || 'pending')}" title="${esc(e.audio_error || '')}">${esc(epStatusLabel(e))}</span></td>
       </tr>`).join('') : '<tr><td colspan="5" style="color:var(--faint);padding:18px 8px">暂无节目，手动同步后再刷新</td></tr>'}
     </tbody></table></div>
     <div class="ep-foot"><span>共 ${fmtNum(st.episodeCount ?? eps.length)} 集</span><span>·</span>
-      <span>已落盘 ${fmtNum(st.readyCount)}</span><span>·</span><span>待下载 ${fmtNum(st.pendingCount)}</span><span>·</span>
+      <span>已落盘 ${fmtNum(st.readyCount)}</span><span>·</span><span>待下载 ${fmtNum(st.pendingCount)}</span><span>·</span><span>跳过 ${fmtNum(st.skippedCount)}</span><span>·</span>
       <span>合计 ${fmtBytes(sum)}</span>${eps.length >= 500 ? '· 仅显示前 500 集' : ''}</div>`;
 }
 async function loadEpisodes(id) {
@@ -1698,9 +1703,9 @@ function updateKeepHint() {
   $('#keepCustom').hidden = v !== 'custom';
   const fixLens = () => snapLens($('#keepSeg'));
   requestAnimationFrame(fixLens); setTimeout(fixLens, 460);
-  if (v === '10') $('#keepHint').textContent = 'RSS 显示最新 10 集，候选抓取 20 集。';
+  if (v === '10') $('#keepHint').textContent = 'RSS 显示最新 10 集，候选抓取 12 集。';
   else if (v === 'all') $('#keepHint').textContent = '全部拉取：RSS 包含已抓取的所有集数。';
-  else $('#keepHint').textContent = 'RSS 显示最新 ' + ($('#keepCustom').value || 20) + ' 集，候选多抓 10 集。';
+  else $('#keepHint').textContent = 'RSS 显示最新 ' + ($('#keepCustom').value || 20) + ' 集，候选多抓 2 集。';
 }
 function openAdd() {
   $('#addMsg').textContent = '';

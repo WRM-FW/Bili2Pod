@@ -29,6 +29,7 @@ function makeEnv() {
     "0003_source_keep_limit.sql",
     "0004_aggregates.sql",
     "0005_aggregate_limit_all.sql",
+    "0006_audio_skipped.sql",
   ]) {
     db.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), "utf8"));
   }

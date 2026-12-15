@@ -1,6 +1,6 @@
 // 存储清理与删源级联（2026-12-12 用户新策略，覆盖旧「未满 30 天绝不删」）：
 //
-// - 每源保留候选关联 = keep_limit + 10 缓冲（keep_limit 默认 10、null=全部不修剪），
+// - 每源保留候选关联 = keep_limit + 2 缓冲（keep_limit 默认 10、null=全部不修剪），
 //   超出关联删除；无任何源引用的 episode/audio 为孤儿，删 R2/KV + DB 行。
 //   被其他源共享（任一源保留范围内）的 episode/audio 保留。
 // - 音频满 30 天（expires_at 到期）删除副本，元数据保留、播放降级 proxy。
@@ -16,7 +16,7 @@ import {
 import type { Env } from "./types.ts";
 import { candidateCapForKeep, isExpired, nowSeconds, sourceEpisodeOrderBy } from "./util.ts";
 
-export const KEEP_EPISODES_PER_SOURCE = 20;
+export const KEEP_EPISODES_PER_SOURCE = 12;
 export const MAX_CLEANUP_PER_RUN = 500;
 
 export interface AudioObjectRow {
@@ -216,7 +216,7 @@ export async function unlinkWatchlaterMultiPart(env: Env): Promise<number> {
 }
 
 /**
- * 每源修剪到候选上限（keep_limit + 10 缓冲，全部拉取不修剪；
+ * 每源修剪到候选上限（keep_limit + 2 缓冲，全部拉取不修剪；
  * 排序与 RSS 一致：UP 按发布时间，收藏夹/稍后再看按加入时间），
  * 随后孤儿清理。共享集只要在任一源保留范围内就保留。
  */
@@ -234,7 +234,7 @@ export async function pruneToLatestPerSource(
   ).all<{ id: string; type: string; keep_limit: number | null }>();
   let prunedAssociations = 0;
   for (const source of sources) {
-    // 每源候选上限 = keep_limit + 10 缓冲；全部拉取（null）不修剪
+    // 每源候选上限 = keep_limit + 2 缓冲；全部拉取（null）不修剪
     const keep = keepOverride ?? candidateCapForKeep(source.keep_limit);
     if (!Number.isFinite(keep)) continue;
     const res = await env.DB.prepare(

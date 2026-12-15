@@ -7,12 +7,14 @@
 //   BILI_COOKIE   B 站登录 Cookie（Actions Secret，绝不打印）
 //   INGEST_TOKEN  Worker ADMIN_TOKEN（Actions Secret，绝不打印）
 //   WORKER_BASE   Worker 地址（必填，如 https://bili2pod.<你的子域>.workers.dev）
-//   MAX_DOWNLOADS_PER_RUN / MAX_EXPAND_PER_SOURCE  可选上限（默认 50/15）
+//   MAX_DOWNLOADS_PER_RUN / MAX_EXPAND_PER_SOURCE  可选上限（默认 150/15，
+//   配额只计成功落盘，失败/跳过不扣；源间轮转公平分配）
 //   SOURCE_ID     可选，只同步指定订阅源 id
 //
 // 行为：每晚 23:30（北京时间）定时或手动触发 ->
 // 拉启用源与已存清单 -> 按每源 keepLimit 拉取（默认 RSS 10 集、
-// 候选 20 集；全部拉取则分页拉完），稍后再看多 P 视频整条跳过
+// 候选 12 集 = N+2 缓冲；全部拉取则分页拉完），稍后再看多 P 整条跳过、
+// 音频 >100MB 与充电/付费集跳过标注不落盘，
 // （不建 episode 不下载不进 RSS）->
 // 超出不建 episode 不下载 -> 逐集先 POST 元数据再 PUT 音频落 R2 ->
 // 单源失败不影响其他源 -> 最后 POST report。节流 >=1.5s，风控退避有限重试。
@@ -27,11 +29,16 @@ const UA =
 const MIN_INTERVAL_MS = 1500;
 const MAX_RETRIES = 3;
 export const MAX_VIDEOS_PER_SOURCE = 15;
-export const MAX_EPISODES_PER_SOURCE = 20;
+export const MAX_EPISODES_PER_SOURCE = 12;
 export const DEFAULT_KEEP_LIMIT = 10;
-export const KEEP_BUFFER_EPISODES = 10;
+export const KEEP_BUFFER_EPISODES = 2;
+/** 单集音频上限：>100MB 无需落盘（探针预检跳过、不重试、不扣配额）。 */
+export const MAX_AUDIO_BYTES = 100_000_000;
+export const DEFAULT_MAX_DOWNLOADS_PER_RUN = 150;
+/** 失败尝试上限：达到后不再每轮重试（原因已落库，后台可见）。 */
+export const MAX_DOWNLOAD_ATTEMPTS = 5;
 
-/** 候选集上限：keepLimit null=全部不限；N -> N+10 缓冲；缺省按默认 10。 */
+/** 候选集上限：keepLimit null=全部不限；N -> N+2 缓冲；缺省按默认 10。 */
 export function candidateCapForKeep(keepLimit) {
   return keepLimit === null
     ? Infinity
@@ -51,6 +58,29 @@ export function takeEpisodePages(pages, remaining) {
 /** 稍后再看多 P 视频整条跳过（不建 episode 不下载不进 RSS）；UP/收藏夹照常展开。 */
 export function shouldSkipMultiPart(sourceType, pageCount) {
   return sourceType === "watchlater" && pageCount > 1;
+}
+
+/** 充电/付费识别：列表 is_pay、详情 rights.pay/ugc_pay、标题标记任一命中。 */
+export function isPaidVideo(v) {
+  if (!v || typeof v !== "object") return false;
+  if (v.is_pay || v.isPay || v.paid) return true;
+  const r = v.rights ?? {};
+  if (r.pay || r.ugc_pay || r.ugcPay) return true;
+  return /充电专享|付费专享/.test(String(v.title ?? ""));
+}
+
+export function isOversizeAudio(size) {
+  return Number(size) > MAX_AUDIO_BYTES;
+}
+
+/** 源间轮转：一轮每源取一集，队尾新源不再被队首源饿死。 */
+export function roundRobinQueues(queues) {
+  const out = [];
+  const max = Math.max(0, ...queues.map((q) => q.length));
+  for (let i = 0; i < max; i++) {
+    for (const q of queues) if (i < q.length) out.push(q[i]);
+  }
+  return out;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -117,6 +147,7 @@ export function normalizeVideo(v) {
     pubdate: num(v.created ?? v.pubdate ?? v.pubtime ?? v.fav_time),
     duration:
       typeof durationRaw === "number" ? durationRaw : parseDurationString(str(durationRaw)),
+    paid: isPaidVideo(v),
   };
 }
 
@@ -313,6 +344,7 @@ class BiliClient {
       desc: data.desc ?? "",
       pic: data.pic ?? "",
       pubdate: data.pubdate ?? 0,
+      paid: isPaidVideo(data),
       pages: (data.pages ?? []).map((p) => ({
         cid: p.cid, page: p.page, part: p.part ?? "", duration: p.duration ?? 0,
       })),
@@ -326,7 +358,13 @@ class BiliClient {
       `https://www.bilibili.com/video/${bvid}`, true,
     );
     const stream = selectAudioStream(data.dash?.audio);
-    if (!stream) throw new BiliError(0, "playurl 未返回音频流", "unknown");
+    if (!stream) {
+      const msg = data.message ?? "";
+      if (/充电|付费|购买|专享/.test(msg)) {
+        throw new BiliError(0, `充电/付费内容：${msg}`, "paid");
+      }
+      throw new BiliError(0, "playurl 未返回音频流", "unknown");
+    }
     return stream;
   }
 
@@ -402,6 +440,10 @@ class IngestClient {
     return this.call("POST", "/api/ingest/episodes", { sourceId, episodes, orderBase });
   }
 
+  audioStatus(payload) {
+    return this.call("POST", "/api/ingest/audio-status", payload);
+  }
+
   report(payload) {
     return this.call("POST", "/api/ingest/report", payload);
   }
@@ -451,14 +493,35 @@ async function probeAudio(url) {
   return Number(m[1]);
 }
 
+/** 跳过落盘（超限/付费）：不重试、不扣成功配额，原因回写落库。 */
+class SkipDownload extends Error {
+  constructor(reason, size = null) {
+    super(reason);
+    this.skipReason = reason;
+    this.size = size;
+  }
+}
+
 /** 下载一集并直传 Worker；主链失败依次换 backupUrl，整集最多两轮。 */
 async function downloadAndUpload(bili, ingest, bvid, cid) {
   let lastErr = null;
   for (let round = 0; round < 2; round++) {
-    const stream = await bili.audioStream(bvid, cid); // 直链约 2 小时过期，每轮取新
+    let stream;
+    try {
+      stream = await bili.audioStream(bvid, cid); // 直链约 2 小时过期，每轮取新
+    } catch (e) {
+      if (e.kind === "paid" || /充电|付费/.test(e.message)) {
+        throw new SkipDownload("充电/付费内容");
+      }
+      throw e;
+    }
     for (const url of [stream.baseUrl, ...stream.backupUrls]) {
       try {
         const size = await probeAudio(url);
+        if (isOversizeAudio(size)) {
+          // 探针预检：>100MB 直接跳过，不下载不上传不换链重试
+          throw new SkipDownload("体积超限（>100MB）", size);
+        }
         const res = await fetch(url, {
           headers: { ...CDN_HEADERS, Range: "bytes=0-" },
         });
@@ -472,6 +535,8 @@ async function downloadAndUpload(bili, ingest, bvid, cid) {
           bvid, cid, res.body, total, stream.codecs, stream.bandwidth,
         );
       } catch (e) {
+        if (e instanceof SkipDownload) throw e;
+        if (e.status === 413) throw new SkipDownload("体积超限（>100MB）");
         if (e.status === 507) throw e; // 容量守卫：上层停止新增，不重试
         lastErr = e;
         log(`  直链失败 ${bvid}:${cid}：${sanitize(e.message)}，换下一条`);
@@ -489,7 +554,8 @@ async function syncSource(bili, ingest, source, budget) {
   const orderBase = Math.floor(Date.now() / 1000);
   const result = {
     sourceId: source.id, ok: true, found: 0, added: 0,
-    downloaded: 0, skippedStored: 0, failed: 0, error: null,
+    downloaded: 0, skippedStored: 0, skippedOversize: 0, skippedPaid: 0,
+    failed: 0, error: null, tasks: [],
   };
   let items;
   if (source.type === "up") {
@@ -528,7 +594,7 @@ async function syncSource(bili, ingest, source, budget) {
   }
 
   let expanded = 0;
-  // 候选上限：keepLimit + 10 缓冲；全部拉取不限（下载配额 50/轮分批补齐）
+  // 候选上限：keepLimit + 2 缓冲；全部拉取不限
   const episodeCap = candidateCapForKeep(source.keepLimit);
   const expandCap = Math.max(budget.maxExpand, episodeCap);
   let candidates = 0;
@@ -543,9 +609,13 @@ async function syncSource(bili, ingest, source, budget) {
         result.skippedMultiPart = (result.skippedMultiPart ?? 0) + 1;
         continue;
       }
-      // UP 已落盘整段跳过；收藏夹/稍后再看仍回写以刷新列表位置排序
-      if (source.type === "up" && known.every((ep) => ep.stored)) {
-        result.skippedStored += known.length;
+      // UP 已落盘/已跳过整段跳过；收藏夹/稍后再看仍回写以刷新列表位置排序
+      if (
+        source.type === "up" &&
+        known.every((ep) => ep.stored || ep.audioStatus === "skipped")
+      ) {
+        result.skippedStored += known.filter((ep) => ep.stored).length;
+        candidates += known.length;
         continue;
       }
       pages = known.map((ep) => ({ cid: ep.cid, page: 0, part: "", duration: 0 }));
@@ -589,6 +659,7 @@ async function syncSource(bili, ingest, source, budget) {
       cover: item.cover || detail?.pic || "",
       pubdate: item.pubdate || detail?.pubdate || 0,
       duration: page.duration || item.duration || 0,
+      skipReason: item.paid || detail?.paid ? "paid" : undefined,
     }));
 
     let upsert;
@@ -616,28 +687,17 @@ async function syncSource(bili, ingest, source, budget) {
         result.skippedStored++;
         continue;
       }
-      if (budget.downloadsLeft <= 0) {
-        log(`  本轮下载配额用完，${ep.bvid}:${ep.cid} 留待下轮`);
+      if (ep.audioStatus === "skipped") {
+        if (/充电|付费/.test(ep.audioError ?? "")) result.skippedPaid++;
+        else result.skippedOversize++;
         continue;
       }
-      budget.downloadsLeft--;
-      try {
-        const up = await downloadAndUpload(bili, ingest, ep.bvid, ep.cid);
-        if (up.skipped) result.skippedStored++;
-        else {
-          result.downloaded++;
-          log(`  已落盘 ${ep.bvid}:${ep.cid} ${((up.size ?? 0) / 1048576).toFixed(1)}MiB`);
-        }
-      } catch (e) {
-        if (e.status === 507) {
-          budget.capacityFull = true;
-          result.error = sanitize(e.message);
-          log(`  容量守卫触发，停止新增下载：${result.error}`);
-          return result;
-        }
+      if ((ep.attempts ?? 0) >= MAX_DOWNLOAD_ATTEMPTS) {
         result.failed++;
-        log(`  下载失败 ${ep.bvid}:${ep.cid}：${sanitize(e.message)}`);
+        log(`  ${ep.bvid}:${ep.cid} 已失败 ${ep.attempts} 次，本轮不再重试`);
+        continue;
       }
+      result.tasks.push({ bvid: ep.bvid, cid: ep.cid, result });
     }
   }
   return result;
@@ -652,10 +712,15 @@ async function main() {
   if (!cookie) log("警告：未设置 BILI_COOKIE，收藏夹/稍后再看将失败，UP 源也可能被风控");
 
   const budget = {
-    downloadsLeft: Number(process.env.MAX_DOWNLOADS_PER_RUN || 50),
+    // 成功配额：只计落盘成功，失败/跳过不扣；尝试上限防失败集拖满时限
+    downloadsLeft: Number(
+      process.env.MAX_DOWNLOADS_PER_RUN || DEFAULT_MAX_DOWNLOADS_PER_RUN,
+    ),
+    attemptsLeft: 0,
     maxExpand: Number(process.env.MAX_EXPAND_PER_SOURCE || MAX_VIDEOS_PER_SOURCE),
     capacityFull: false,
   };
+  budget.attemptsLeft = budget.downloadsLeft + 100;
   const startedAt = Math.floor(Date.now() / 1000);
   const ingest = new IngestClient(base, token);
   const bili = new BiliClient(cookie);
@@ -677,15 +742,9 @@ async function main() {
     log(`nav 校验异常：${sanitize(e.message)}（继续逐源尝试）`);
   }
 
+  // 一阶段：逐源拉列表/回写元数据，收集待下载任务
   const reports = [];
   for (const source of sources) {
-    if (budget.capacityFull) {
-      reports.push({
-        sourceId: source.id, ok: false, found: 0, added: 0, downloaded: 0,
-        skippedStored: 0, failed: 0, error: "R2 容量保护，本轮未同步",
-      });
-      continue;
-    }
     try {
       reports.push(await syncSource(bili, ingest, source, budget));
     } catch (e) {
@@ -694,10 +753,65 @@ async function main() {
       log(`源 ${source.type} 同步失败：${message}`);
       reports.push({
         sourceId: source.id, ok: false, found: 0, added: 0, downloaded: 0,
-        skippedStored: 0, failed: 0, error: message,
+        skippedStored: 0, skippedOversize: 0, skippedPaid: 0,
+        failed: 0, error: message, tasks: [],
       });
     }
   }
+
+  // 二阶段：源间轮转下载（共享集去重只下一份），失败/跳过不扣成功配额
+  const seen = new Set();
+  const queues = reports.map((r) =>
+    (r.tasks ?? []).filter((task) => {
+      const key = `${task.bvid}:${task.cid}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }),
+  );
+  const tasks = roundRobinQueues(queues);
+  log(`待下载 ${tasks.length} 集，成功配额 ${budget.downloadsLeft}`);
+  for (const task of tasks) {
+    if (budget.capacityFull || budget.downloadsLeft <= 0 || budget.attemptsLeft <= 0) {
+      log("本轮配额/容量已满，其余留待下轮");
+      break;
+    }
+    budget.attemptsLeft--;
+    const result = task.result;
+    try {
+      const up = await downloadAndUpload(bili, ingest, task.bvid, task.cid);
+      if (up.skipped) result.skippedStored++;
+      else {
+        budget.downloadsLeft--;
+        result.downloaded++;
+        log(`  已落盘 ${task.bvid}:${task.cid} ${((up.size ?? 0) / 1048576).toFixed(1)}MiB`);
+      }
+    } catch (e) {
+      if (e instanceof SkipDownload) {
+        if (/充电|付费/.test(e.skipReason)) result.skippedPaid++;
+        else result.skippedOversize++;
+        log(`  跳过 ${task.bvid}:${task.cid}：${e.skipReason}`);
+        await ingest.audioStatus({
+          bvid: task.bvid, cid: task.cid, status: "skipped",
+          error: e.skipReason, size: e.size ?? undefined,
+        }).catch((err) => log(`  跳过原因回写失败：${sanitize(err.message)}`));
+        continue;
+      }
+      if (e.status === 507) {
+        budget.capacityFull = true;
+        result.error = sanitize(e.message);
+        log(`  容量守卫触发，停止新增下载：${result.error}`);
+        break;
+      }
+      result.failed++;
+      log(`  下载失败 ${task.bvid}:${task.cid}：${sanitize(e.message)}`);
+      await ingest.audioStatus({
+        bvid: task.bvid, cid: task.cid, status: "failed",
+        error: sanitize(e.message),
+      }).catch((err) => log(`  失败原因回写失败：${sanitize(err.message)}`));
+    }
+  }
+  for (const r of reports) delete r.tasks;
 
   const finishedAt = Math.floor(Date.now() / 1000);
   const report = await ingest.report({
@@ -708,12 +822,13 @@ async function main() {
       added: acc.added + (r.added ?? 0),
       downloaded: acc.downloaded + (r.downloaded ?? 0),
       failed: acc.failed + (r.failed ?? 0),
+      skipped: acc.skipped + (r.skippedOversize ?? 0) + (r.skippedPaid ?? 0),
     }),
-    { added: 0, downloaded: 0, failed: 0 },
+    { added: 0, downloaded: 0, failed: 0, skipped: 0 },
   );
   log(
     `完成：report=${report.status} 新增节目 ${totals.added}，落盘 ${totals.downloaded}，` +
-      `失败 ${totals.failed}，RSS 刷新 ${report.rssRefreshed} 个源`,
+      `跳过 ${totals.skipped}，失败 ${totals.failed}，RSS 刷新 ${report.rssRefreshed} 个源`,
   );
 
   if (sources.length > 0 && reports.every((r) => !r.ok)) {

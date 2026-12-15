@@ -5,6 +5,7 @@ import {
   audioR2Key,
   capacityAllows,
   isPlaceholderTitle,
+  validateAudioStatusInput,
   validateEpisodeInput,
   validateReport,
 } from "../src/ingest.ts";
@@ -100,4 +101,18 @@ test("ingest 排序基准：orderBase 固定不随下载耗时漂移", async () 
   assert.equal(orderAddedAt(undefined, 3, base), base - 3);
   assert.equal(orderAddedAt(base - 8 * 86400, 3, base), base - 3);
   assert.equal(orderAddedAt(base + 3600, 3, base), base - 3);
+});
+
+test("ingest 跳过/失败回写校验与付费标记", () => {
+  const skip = validateAudioStatusInput({
+    bvid: "BV18eyUzJEHm", cid: 9, status: "skipped",
+    error: "体积超限（>100MB）", size: 200_000_000,
+  });
+  assert.equal(skip.ok && skip.value.status, "skipped");
+  assert.equal(skip.ok && skip.value.size, 200_000_000);
+  assert.equal(validateAudioStatusInput({ bvid: "BV18eyUzJEHm", cid: 9, status: "ready" }).ok, false);
+  const paid = validateEpisodeInput({ bvid: "BV18eyUzJEHm", cid: 9, skipReason: "paid" });
+  assert.equal(paid.ok && paid.value.skipReason, "充电/付费内容");
+  const normal = validateEpisodeInput({ bvid: "BV18eyUzJEHm", cid: 9, skipReason: "x" });
+  assert.equal(normal.ok && normal.value.skipReason, null);
 });

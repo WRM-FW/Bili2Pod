@@ -329,7 +329,7 @@ test("删收藏夹源回归：独占集+共享集+rss_cache 不触发外键失�
   assert.equal(ctx.db.source_episodes.length, 1);
 });
 
-test("修剪+孤儿：每源留最新20，共享保留，孤儿删对象", async () => {
+test("修剪+孤儿：每源留最新12（N+2），共享保留，孤儿删对象", async () => {
   const ctx = makeEnv();
   ctx.db.sources.push({ id: "s1" }, { id: "s2" });
   for (let i = 0; i < 25; i++) {
@@ -340,12 +340,12 @@ test("修剪+孤儿：每源留最新20，共享保留，孤儿删对象", async
   addEpisode(ctx, "orphan", 1, 1234); // 无关联
 
   const r = await cleanupStorage(ctx.env);
-  assert.equal(r.prunedAssociations, 5); // e0..e4 从 s1 移除
-  assert.equal(r.orphanEpisodes, 5); // e1..e4 + orphan（e0 被 s2 保留）
+  assert.equal(r.prunedAssociations, 13); // e0..e12 从 s1 移除
+  assert.equal(r.orphanEpisodes, 13); // e1..e12 + orphan（e0 被 s2 保留）
   assert.ok(ctx.db.episodes.some((e) => e.id === "e0"));
   assert.ok(ctx.db.episodes.some((e) => e.id === "e24"));
   assert.ok(!ctx.r2.has("audio/orphan.m4a"));
-  assert.equal(ctx.db.episodes.length, 21);
+  assert.equal(ctx.db.episodes.length, 13);
 });
 
 test("孤儿清理单独调用", async () => {
@@ -390,11 +390,11 @@ test("修剪排序：收藏夹按加入时间保留，旧视频新加入不被�
   link(ctx, "wl", "newlyAdded", 2000);
 
   const r = await cleanupStorage(ctx.env);
-  assert.equal(r.prunedAssociations, 1);
+  // 候选 N+2=12：21 集剪 9 集
+  assert.equal(r.prunedAssociations, 9);
   assert.ok(ctx.db.episodes.some((e) => e.id === "newlyAdded"));
-  // 同批 added_at 相同按插入顺序（列表新→旧）：最后插入的 old19 被剪
   assert.ok(!ctx.db.episodes.some((e) => e.id === "old19"));
-  assert.equal(ctx.db.episodes.length, 20);
+  assert.equal(ctx.db.episodes.length, 12);
 });
 
 test("修剪跳过全部拉取（keep_limit=null）：超 20 集全保留", async () => {
@@ -434,7 +434,7 @@ test("稍后再看多 P 清理：解除关联、独占删对象、共享与单 P
   );
 });
 
-test("修剪按自定义 keep_limit：保留 5 集 RSS -> 候选 15 集", async () => {
+test("修剪按自定义 keep_limit：保留 5 集 RSS -> 候选 7 集", async () => {
   const ctx = makeEnv();
   ctx.db.sources.push({ id: "s1", type: "up", keep_limit: 5 });
   for (let i = 0; i < 20; i++) {
@@ -442,8 +442,8 @@ test("修剪按自定义 keep_limit：保留 5 集 RSS -> 候选 15 集", async 
     link(ctx, "s1", `k${i}`);
   }
   const r = await cleanupStorage(ctx.env);
-  assert.equal(r.prunedAssociations, 5);
-  assert.equal(ctx.db.episodes.length, 15);
+  assert.equal(r.prunedAssociations, 13);
+  assert.equal(ctx.db.episodes.length, 7);
   assert.ok(ctx.db.episodes.some((e) => e.id === "k19"));
   assert.ok(!ctx.db.episodes.some((e) => e.id === "k4"));
 });

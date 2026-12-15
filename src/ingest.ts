@@ -16,6 +16,11 @@ import { invalidateAggregatesForSource, regenerateRss } from "./rss.ts";
 import type { Env, SourceRow } from "./types.ts";
 import { expiresAtFrom, nowSeconds, randomId } from "./util.ts";
 
+/** 单集音频上限：>100MB 无需落盘（2026-12-15 用户定版），预检跳过标注。 */
+export const MAX_AUDIO_BYTES = 100_000_000;
+export const SKIP_REASON_OVERSIZE = "体积超限（>100MB）";
+export const SKIP_REASON_PAID = "充电/付费内容";
+
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -36,6 +41,8 @@ export interface IngestEpisodeInput {
   duration: number;
   /** 列表位置（0=最新）；收藏夹/稍后再看据此刷新 added_at 排序 */
   position: number | null;
+  /** fetcher 已识别的跳过原因（充电/付费）；落库 status='skipped' 不再尝试 */
+  skipReason: string | null;
 }
 
 const BVID_RE = /^BV[0-9A-Za-z]{10}$/;
@@ -70,6 +77,7 @@ export function validateEpisodeInput(
         Number.isInteger(Number(v.position)) && Number(v.position) >= 0
           ? Math.min(Number(v.position), 100000)
           : null,
+      skipReason: v.skipReason === "paid" ? SKIP_REASON_PAID : null,
     },
   };
 }
@@ -146,6 +154,38 @@ export function validateReport(raw: unknown): {
   };
 }
 
+export interface AudioStatusInput {
+  bvid: string;
+  cid: number;
+  status: "skipped" | "failed";
+  error: string;
+  size: number | null;
+}
+
+/** fetcher 回写下载结果：跳过（超限/付费）或失败原因落库，后台可见、不再盲重试。 */
+export function validateAudioStatusInput(
+  raw: unknown,
+): { ok: true; value: AudioStatusInput } | { ok: false; error: string } {
+  if (!raw || typeof raw !== "object") return { ok: false, error: "条目不是对象" };
+  const v = raw as Record<string, unknown>;
+  const bvid = typeof v.bvid === "string" ? v.bvid.trim() : "";
+  if (!BVID_RE.test(bvid)) return { ok: false, error: "bvid 非法" };
+  const cid = Number(v.cid);
+  if (!Number.isInteger(cid) || cid <= 0) return { ok: false, error: "cid 必须是正整数" };
+  if (v.status !== "skipped" && v.status !== "failed") {
+    return { ok: false, error: "status 必须是 skipped 或 failed" };
+  }
+  const size = Number(v.size);
+  return {
+    ok: true,
+    value: {
+      bvid, cid, status: v.status,
+      error: typeof v.error === "string" ? v.error.slice(0, 500) : "",
+      size: Number.isInteger(size) && size > 0 ? size : null,
+    },
+  };
+}
+
 // ---- 接口实现 ----
 
 /** GET /api/ingest/sources：启用源 + 按源已存节目清单 + R2 已用。 */
@@ -156,7 +196,7 @@ async function ingestSources(env: Env): Promise<Response> {
 
   const { results: eps } = await env.DB.prepare(
     `SELECT se.source_id, e.bvid, e.cid, a.status AS audio_status,
-            a.cached, a.storage
+            a.cached, a.storage, a.attempts, a.error AS audio_error
      FROM source_episodes se
      JOIN episodes e ON e.id = se.episode_id
      LEFT JOIN audio a ON a.episode_id = e.id`,
@@ -167,6 +207,8 @@ async function ingestSources(env: Env): Promise<Response> {
     audio_status: string | null;
     cached: number | null;
     storage: string | null;
+    attempts: number | null;
+    audio_error: string | null;
   }>();
 
   const bySource = new Map<string, Array<Record<string, unknown>>>();
@@ -180,6 +222,8 @@ async function ingestSources(env: Env): Promise<Response> {
       bvid: ep.bvid,
       cid: ep.cid,
       audioStatus: ep.audio_status ?? "pending",
+      attempts: ep.attempts ?? 0,
+      audioError: ep.audio_error ?? null,
       stored,
     });
     bySource.set(ep.source_id, list);
@@ -271,7 +315,7 @@ async function ingestEpisodes(req: Request, env: Env): Promise<Response> {
 
     const row = await env.DB.prepare(
       `SELECT e.id AS episode_id, a.id AS audio_id, a.status AS audio_status,
-              a.cached, a.storage
+              a.cached, a.storage, a.attempts, a.error AS audio_error
        FROM episodes e LEFT JOIN audio a ON a.episode_id = e.id
        WHERE e.bvid = ? AND e.cid = ?`,
     )
@@ -282,6 +326,8 @@ async function ingestEpisodes(req: Request, env: Env): Promise<Response> {
         audio_status: string | null;
         cached: number | null;
         storage: string | null;
+        attempts: number | null;
+        audio_error: string | null;
       }>();
     if (!row) {
       errors.push(`upsert 后查不到 ${ep.bvid}:${ep.cid}`);
@@ -296,6 +342,15 @@ async function ingestEpisodes(req: Request, env: Env): Promise<Response> {
       )
         .bind(randomId(), row.episode_id)
         .run();
+    }
+    // 充电/付费：标记跳过（已落盘的不动），后续同步不再尝试
+    if (ep.skipReason && row.audio_status !== "ready") {
+      await env.DB.prepare(
+        `UPDATE audio SET status = 'skipped', error = ?, cached = 0, storage = 'proxy'
+         WHERE episode_id = ? AND status != 'ready'`,
+      ).bind(ep.skipReason, row.episode_id).run();
+      row.audio_status = "skipped";
+      row.audio_error = ep.skipReason;
     }
     // 收藏夹/稍后再看按列表位置刷新 added_at（orderBase-position，
     // orderBase 为整轮同步固定基准），使排序恒等于列表新→旧。
@@ -319,12 +374,42 @@ async function ingestEpisodes(req: Request, env: Env): Promise<Response> {
       episodeId: row.episode_id,
       created: !before,
       audioStatus: row.audio_status ?? "pending",
+      attempts: row.attempts ?? 0,
+      audioError: row.audio_error ?? null,
       stored:
         row.audio_status === "ready" && row.cached === 1 && row.storage === "r2",
     });
   }
 
   return json({ ok: true, created, existing, linked, results, errors });
+}
+
+/** POST /api/ingest/audio-status：回写跳过/失败（原因落库，不覆盖已落盘）。 */
+async function ingestAudioStatus(req: Request, env: Env): Promise<Response> {
+  const check = validateAudioStatusInput(await req.json().catch(() => null));
+  if (!check.ok) return json({ error: check.error }, 400);
+  const v = check.value;
+  const row = await env.DB.prepare(
+    `SELECT e.id AS episode_id, a.id AS audio_id, a.status
+     FROM episodes e LEFT JOIN audio a ON a.episode_id = e.id
+     WHERE e.bvid = ? AND e.cid = ?`,
+  ).bind(v.bvid, v.cid).first<{
+    episode_id: string; audio_id: string | null; status: string | null;
+  }>();
+  if (!row) return json({ error: "节目不存在" }, 404);
+  if (row.status === "ready") return json({ ok: true, skipped: true, reason: "已落盘" });
+  if (!row.audio_id) {
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO audio (id, episode_id, status) VALUES (?, ?, 'pending')",
+    ).bind(randomId(), row.episode_id).run();
+  }
+  await env.DB.prepare(
+    `UPDATE audio SET status = ?, error = ?,
+       size = COALESCE(?, size), cached = 0, storage = 'proxy', r2_key = NULL,
+       attempts = attempts + ?
+     WHERE episode_id = ? AND status != 'ready'`,
+  ).bind(v.status, v.error || null, v.size, v.status === "failed" ? 1 : 0, row.episode_id).run();
+  return json({ ok: true, status: v.status });
 }
 
 /** PUT /api/ingest/audio/:bvid/:cid：流式转存 R2。 */
@@ -359,6 +444,18 @@ async function ingestAudio(
     }>();
   if (!row) {
     return json({ error: "节目不存在，请先 POST /api/ingest/episodes" }, 404);
+  }
+
+  if (length > MAX_AUDIO_BYTES) {
+    // >100MB 无需落盘：标注跳过，fetcher 不应重试
+    await req.body.cancel().catch(() => undefined);
+    if (row.audio_id && row.status !== "ready") {
+      await env.DB.prepare(
+        `UPDATE audio SET status = 'skipped', error = ?, size = ?,
+           cached = 0, storage = 'proxy' WHERE id = ?`,
+      ).bind(SKIP_REASON_OVERSIZE, length, row.audio_id).run();
+    }
+    return json({ error: SKIP_REASON_OVERSIZE, skipped: true, size: length }, 413);
   }
 
   const key = audioR2Key(bvid, cid);
@@ -542,6 +639,9 @@ export async function handleIngest(
     const audioMatch = /^\/api\/ingest\/audio\/(BV[0-9A-Za-z]{10})\/(\d+)$/.exec(path);
     if (audioMatch && req.method === "PUT") {
       return await ingestAudio(req, env, audioMatch[1], Number(audioMatch[2]));
+    }
+    if (path === "/api/ingest/audio-status" && req.method === "POST") {
+      return await ingestAudioStatus(req, env);
     }
     if (path === "/api/ingest/report" && req.method === "POST") {
       return await ingestReport(req, env, url.origin);

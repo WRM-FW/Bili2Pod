@@ -240,13 +240,13 @@ test("保留集数：默认10、全部、自定义与非法输入", () => {
   assert.equal(parseKeepLimit(10001).ok, false);
 });
 
-test("RSS/候选上限按 keep_limit：全部不限，N 集 RSS + 10 缓冲候选", () => {
+test("RSS/候选上限按 keep_limit：全部不限，N 集 RSS + 2 缓冲候选", () => {
   assert.equal(rssLimitForKeep(null), -1);
   assert.equal(rssLimitForKeep(10), 10);
   assert.equal(rssLimitForKeep(25), 25);
   assert.equal(rssLimitForKeep(undefined), 10);
   assert.equal(candidateCapForKeep(null), Infinity);
-  assert.equal(candidateCapForKeep(10), 20);
-  assert.equal(candidateCapForKeep(5), 15);
-  assert.equal(candidateCapForKeep(undefined), 20);
+  assert.equal(candidateCapForKeep(10), 12);
+  assert.equal(candidateCapForKeep(5), 7);
+  assert.equal(candidateCapForKeep(undefined), 12);
 });
