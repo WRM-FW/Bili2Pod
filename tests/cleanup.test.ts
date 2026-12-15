@@ -45,6 +45,8 @@ function makeEnv() {
     audio: [] as Row[],
     source_episodes: [] as Row[],
     rss_cache: [] as Row[],
+    aggregate_sources: [] as Row[],
+    aggregate_rss_cache: [] as Row[],
   };
   const r2 = new Map<string, number>();
   const kv = new Set<string>();
@@ -175,6 +177,24 @@ function makeEnv() {
       db.episodes = db.episodes.filter((e) => !ex.has(e.id));
       return { results: [], changes: before - db.episodes.length };
     }
+    if (q.startsWith("DELETE FROM aggregate_rss_cache")) {
+      if (q.includes("aggregate_sources")) {
+        const aggIds = new Set(
+          db.aggregate_sources.filter((r) => r.source_id === args[0]).map((r) => r.aggregate_id),
+        );
+        db.aggregate_rss_cache = db.aggregate_rss_cache.filter((r) => !aggIds.has(r.aggregate_id));
+      } else if (args.length) {
+        db.aggregate_rss_cache = db.aggregate_rss_cache.filter((r) => r.aggregate_id !== args[0]);
+      } else {
+        db.aggregate_rss_cache = [];
+      }
+      return { results: [], changes: 1 };
+    }
+    if (q.startsWith("DELETE FROM aggregate_sources")) {
+      const before = db.aggregate_sources.length;
+      db.aggregate_sources = db.aggregate_sources.filter((r) => r.source_id !== args[0]);
+      return { results: [], changes: before - db.aggregate_sources.length };
+    }
     if (q.startsWith("DELETE FROM rss_cache")) {
       db.rss_cache = db.rss_cache.filter((r) => r.source_id !== args[0]);
       return { results: [], changes: 1 };
@@ -186,6 +206,7 @@ function makeEnv() {
     }
     if (q.startsWith("DELETE FROM sources")) {
       if (db.source_episodes.some((r) => r.source_id === args[0]) ||
+          db.aggregate_sources.some((r) => r.source_id === args[0]) ||
           db.rss_cache.some((r) => r.source_id === args[0])) {
         throw new Error("D1_ERROR: FOREIGN KEY constraint failed");
       }

@@ -12,7 +12,7 @@
 
 import { evictOldestForCapacity, r2UsedBytes } from "./cleanup.ts";
 import { R2_CAPACITY_LIMIT, R2_CLEANUP_TARGET } from "./download.ts";
-import { regenerateRss } from "./rss.ts";
+import { invalidateAggregatesForSource, regenerateRss } from "./rss.ts";
 import type { Env, SourceRow } from "./types.ts";
 import { expiresAtFrom, nowSeconds, randomId } from "./util.ts";
 
@@ -516,6 +516,7 @@ async function ingestReport(
       .first<SourceRow>();
     if (fresh) {
       await regenerateRss(env, fresh, origin);
+      await invalidateAggregatesForSource(env, fresh.id);
       rssRefreshed++;
     }
   }

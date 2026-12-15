@@ -7,11 +7,11 @@ import {
   KV_CHUNK_SIZE,
   freshAudioStream,
 } from "./download.ts";
-import { getRss } from "./rss.ts";
+import { getAggregateRss, getRss } from "./rss.ts";
 import { cleanupExpired } from "./cleanup.ts";
 import { SyncWorkflow } from "./sync.ts";
-import type { AudioRow, Env, EpisodeRow, SourceRow } from "./types.ts";
-import { deriveToken, parseRange, timingSafeEqual } from "./util.ts";
+import type { AggregateRow, AudioRow, Env, EpisodeRow, SourceRow } from "./types.ts";
+import { aggregateTokenSubject, deriveToken, parseRange, timingSafeEqual } from "./util.ts";
 
 export { SyncWorkflow };
 
@@ -32,6 +32,28 @@ async function verifySourceToken(
   return timingSafeEqual(token, expected) ? source : null;
 }
 
+async function verifyAggregateToken(
+  env: Env,
+  aggregateId: string,
+  token: string,
+): Promise<AggregateRow | null> {
+  let agg: AggregateRow | null = null;
+  try {
+    agg = await env.DB.prepare("SELECT * FROM aggregates WHERE id = ?")
+      .bind(aggregateId)
+      .first<AggregateRow>();
+  } catch {
+    return null; // 聚合表未迁移
+  }
+  if (!agg) return null;
+  const expected = await deriveToken(
+    env.TOKEN_SECRET,
+    aggregateTokenSubject(agg.id),
+    agg.token_version,
+  );
+  return timingSafeEqual(token, expected) ? agg : null;
+}
+
 function audioHeaders(size: number): Headers {
   const h = new Headers();
   h.set("Content-Type", "audio/mp4");
@@ -44,17 +66,31 @@ function audioHeaders(size: number): Headers {
 async function serveAudio(
   req: Request,
   env: Env,
-  source: SourceRow,
+  owner: SourceRow | AggregateRow,
   audioId: string,
+  isAggregate = false,
 ): Promise<Response> {
+  // 聚合暂停时音频一并不可播（RSS 空频道）；恢复即回
+  if (isAggregate && !(owner as AggregateRow).enabled) {
+    return new Response("Not Found", { status: 404 });
+  }
+  const membership = isAggregate
+    ? `EXISTS (
+         SELECT 1 FROM aggregate_sources ags
+         JOIN source_episodes se ON se.source_id = ags.source_id
+         WHERE ags.aggregate_id = ? AND se.episode_id = e.id
+       )`
+    : `EXISTS (
+         SELECT 1 FROM source_episodes se
+         WHERE se.source_id = ? AND se.episode_id = e.id
+       )`;
   const row = await env.DB.prepare(
     `SELECT a.*, e.bvid, e.cid, e.id AS ep_id
      FROM audio a
      JOIN episodes e ON e.id = a.episode_id
-     JOIN source_episodes se ON se.episode_id = e.id AND se.source_id = ?
-     WHERE a.id = ? AND a.status = 'ready'`,
+     WHERE a.id = ? AND a.status = 'ready' AND ${membership}`,
   )
-    .bind(source.id, audioId)
+    .bind(audioId, owner.id)
     .first<AudioRow & { bvid: string; cid: number; ep_id: string }>();
   if (!row || !row.size) return new Response("Not Found", { status: 404 });
   const size = row.size;
@@ -242,8 +278,13 @@ export default {
     const rssMatch = /^\/rss\/([A-Za-z0-9]+)\/([A-Za-z0-9_-]+)\.xml$/.exec(path);
     if (rssMatch && (req.method === "GET" || req.method === "HEAD")) {
       const source = await verifySourceToken(env, rssMatch[1], rssMatch[2]);
-      if (!source) return new Response("Not Found", { status: 404 });
-      const xml = await getRss(env, source, url.origin);
+      const aggregate = source
+        ? null
+        : await verifyAggregateToken(env, rssMatch[1], rssMatch[2]);
+      if (!source && !aggregate) return new Response("Not Found", { status: 404 });
+      const xml = source
+        ? await getRss(env, source, url.origin)
+        : await getAggregateRss(env, aggregate!, url.origin);
       const h = new Headers({
         "Content-Type": "application/rss+xml; charset=utf-8",
         "Cache-Control": "private, max-age=1800",
@@ -258,8 +299,35 @@ export default {
     const audioMatch = /^\/a\/([A-Za-z0-9]+)\/([A-Za-z0-9_-]+)\/([A-Za-z0-9]+)\.m4a$/.exec(path);
     if (audioMatch && (req.method === "GET" || req.method === "HEAD")) {
       const source = await verifySourceToken(env, audioMatch[1], audioMatch[2]);
-      if (!source) return new Response("Not Found", { status: 404 });
-      return serveAudio(req, env, source, audioMatch[3]);
+      if (source) return serveAudio(req, env, source, audioMatch[3]);
+      const aggregate = await verifyAggregateToken(env, audioMatch[1], audioMatch[2]);
+      if (!aggregate) return new Response("Not Found", { status: 404 });
+      return serveAudio(req, env, aggregate, audioMatch[3], true);
+    }
+
+    // 聚合自定义封面（后台上传存 R2）：公开图片，Apple 直取
+    const aggCoverMatch = /^\/aggregate-cover\/([A-Za-z0-9]+)$/.exec(path);
+    if (aggCoverMatch && (req.method === "GET" || req.method === "HEAD")) {
+      let agg: AggregateRow | null = null;
+      try {
+        agg = await env.DB.prepare("SELECT * FROM aggregates WHERE id = ?")
+          .bind(aggCoverMatch[1])
+          .first<AggregateRow>();
+      } catch { /* 聚合表未迁移 */ }
+      if (!agg?.cover_r2_key || !env.AUDIO) {
+        return new Response("Not Found", { status: 404 });
+      }
+      const obj = await env.AUDIO.get(agg.cover_r2_key);
+      if (!obj) return new Response("Not Found", { status: 404 });
+      const h = new Headers();
+      h.set("Content-Type", agg.cover_mime || obj.httpMetadata?.contentType || "image/jpeg");
+      h.set("Cache-Control", "public, max-age=86400");
+      if (obj.size) h.set("Content-Length", String(obj.size));
+      if (req.method === "HEAD") {
+        await obj.body?.cancel().catch(() => undefined);
+        return new Response(null, { status: 200, headers: h });
+      }
+      return new Response(obj.body, { status: 200, headers: h });
     }
 
     const coverMatch = /^\/cover\/([A-Za-z0-9]+)\/([A-Za-z0-9_-]+)\/([A-Za-z0-9]+)\.jpg$/.exec(path);

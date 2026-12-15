@@ -306,7 +306,15 @@ export async function deleteSourceCascade(
       env.DB.prepare(`DELETE FROM episodes WHERE id IN (${marks})`).bind(...chunk),
     );
   }
+  // 聚合关联：先失效含该源的聚合缓存，再删关联行（外键引用 sources）
   stmts.push(
+    env.DB.prepare(
+      `DELETE FROM aggregate_rss_cache
+       WHERE aggregate_id IN (
+         SELECT aggregate_id FROM aggregate_sources WHERE source_id = ?
+       )`,
+    ).bind(sourceId),
+    env.DB.prepare("DELETE FROM aggregate_sources WHERE source_id = ?").bind(sourceId),
     env.DB.prepare("DELETE FROM rss_cache WHERE source_id = ?").bind(sourceId),
     env.DB.prepare("DELETE FROM sources WHERE id = ?").bind(sourceId),
   );
@@ -339,6 +347,13 @@ export async function cleanupStorage(env: Env): Promise<CleanupReport> {
     const r = await evictOldestForCapacity(env, R2_CLEANUP_TARGET);
     capacityEvicted = r.evicted;
     capacityFreed = r.freedBytes;
+  }
+
+  // 修剪/孤儿可能改变聚合集集合，失效全部聚合缓存（下次请求现生成）
+  try {
+    await env.DB.prepare("DELETE FROM aggregate_rss_cache").run();
+  } catch {
+    // 聚合表未迁移时忽略
   }
 
   return {

@@ -4,7 +4,12 @@
 import { BiliClient } from "./bili.ts";
 import { cleanupStorage, deleteSourceCascade } from "./cleanup.ts";
 import { handleIngest } from "./ingest.ts";
-import { publicOrigin, regenerateRss } from "./rss.ts";
+import {
+  aggregateCoverUrl,
+  invalidateAggregateRss,
+  publicOrigin,
+  regenerateRss,
+} from "./rss.ts";
 import {
   deleteGhToken,
   hasBiliCookie,
@@ -14,11 +19,14 @@ import {
   saveBiliCookie,
   saveGhToken,
 } from "./store.ts";
-import type { Env, SourceRow, SourceType } from "./types.ts";
+import type { AggregateRow, Env, SourceRow, SourceType } from "./types.ts";
 import { storageMode } from "./types.ts";
 import {
+  aggregateTokenSubject,
   deriveToken,
   nowSeconds,
+  parseAggregateLimit,
+  parseCoverUrl,
   parseFavInput,
   parseKeepLimit,
   parseUpInput,
@@ -115,6 +123,73 @@ async function sourceView(
     rssUrl: `${origin}/rss/${source.id}/${token}.xml`,
     stats: stats ?? EMPTY_STATS,
   };
+}
+
+
+// ---- 聚合 RSS ----
+
+async function aggregateView(env: Env, agg: AggregateRow, origin: string) {
+  const token = await deriveToken(
+    env.TOKEN_SECRET,
+    aggregateTokenSubject(agg.id),
+    agg.token_version,
+  );
+  const { results: chans } = await env.DB.prepare(
+    `SELECT s.id, s.title, s.type, s.cover, s.enabled
+     FROM aggregate_sources ags JOIN sources s ON s.id = ags.source_id
+     WHERE ags.aggregate_id = ? ORDER BY ags.position ASC, s.created_at ASC`,
+  ).bind(agg.id).all<{ id: string; title: string; type: string; cover: string; enabled: number }>();
+  const count = await env.DB.prepare(
+    `SELECT COUNT(DISTINCT e.id) AS n
+     FROM aggregate_sources ags
+     JOIN source_episodes se ON se.source_id = ags.source_id
+     JOIN episodes e ON e.id = se.episode_id
+     JOIN audio a ON a.episode_id = e.id AND a.status = 'ready'
+     WHERE ags.aggregate_id = ?`,
+  ).bind(agg.id).first<{ n: number }>();
+  return {
+    ...agg,
+    rssUrl: `${origin}/rss/${agg.id}/${token}.xml`,
+    coverDisplayUrl: aggregateCoverUrl(agg, origin),
+    sourceIds: chans.map((c) => c.id),
+    channels: chans,
+    readyEpisodeCount: count?.n ?? 0,
+  };
+}
+
+/** 校验频道 id 列表：非空、去重保序、全部存在。 */
+async function validateSourceIds(
+  env: Env,
+  input: unknown,
+): Promise<{ ok: true; ids: string[] } | { ok: false; error: string }> {
+  if (!Array.isArray(input) || input.length === 0) {
+    return { ok: false, error: "请至少选择一个频道" };
+  }
+  if (input.length > 100) return { ok: false, error: "频道数量过多" };
+  const ids: string[] = [];
+  for (const v of input) {
+    if (typeof v !== "string" || !v) return { ok: false, error: "频道 id 不合法" };
+    if (!ids.includes(v)) ids.push(v);
+  }
+  const { results } = await env.DB.prepare(
+    `SELECT id FROM sources WHERE id IN (${ids.map(() => "?").join(",")})`,
+  ).bind(...ids).all<{ id: string }>();
+  if (results.length !== ids.length) {
+    return { ok: false, error: "包含不存在的订阅源" };
+  }
+  return { ok: true, ids };
+}
+
+async function replaceAggregateSources(env: Env, aggregateId: string, ids: string[]) {
+  const stmts = [
+    env.DB.prepare("DELETE FROM aggregate_sources WHERE aggregate_id = ?").bind(aggregateId),
+    ...ids.map((sid, i) =>
+      env.DB.prepare(
+        "INSERT INTO aggregate_sources (aggregate_id, source_id, position) VALUES (?, ?, ?)",
+      ).bind(aggregateId, sid, i),
+    ),
+  ];
+  await env.DB.batch(stmts);
 }
 
 export async function handleApi(
@@ -252,6 +327,173 @@ export async function handleApi(
           message: "添加成功。同步不会自动启动，请手动点「同步」或「立即同步全部」拉取内容",
         },
       }, 201);
+    }
+
+
+    // ---- 聚合 RSS 管理 ----
+    if (path === "/api/aggregates" && method === "GET") {
+      const { results } = await env.DB.prepare(
+        "SELECT * FROM aggregates ORDER BY created_at ASC",
+      ).all<AggregateRow>();
+      const views = [];
+      for (const a of results) views.push(await aggregateView(env, a, origin));
+      return json({ aggregates: views });
+    }
+
+    if (path === "/api/aggregates" && method === "POST") {
+      const body = (await req.json()) as {
+        title?: string; sourceIds?: unknown; episodeLimit?: unknown;
+        coverUrl?: unknown; enabled?: boolean;
+      };
+      const title = body.title?.trim() ?? "";
+      if (!title || title.length > 100) {
+        return json({ error: "聚合名称必填且不超过 100 字" }, 400);
+      }
+      const chans = await validateSourceIds(env, body.sourceIds);
+      if (!chans.ok) return json({ error: chans.error }, 400);
+      const limit = parseAggregateLimit(body.episodeLimit);
+      if (!limit.ok) return json({ error: limit.error }, 400);
+      let coverUrl = "";
+      if (body.coverUrl !== undefined) {
+        const c = parseCoverUrl(body.coverUrl);
+        if (!c.ok) return json({ error: c.error }, 400);
+        coverUrl = c.value;
+      }
+      const id = randomId();
+      const now = nowSeconds();
+      await env.DB.prepare(
+        `INSERT INTO aggregates
+           (id, title, cover_url, enabled, token_version, episode_limit, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?)`,
+      ).bind(id, title, coverUrl, body.enabled === false ? 0 : 1, limit.value, now, now).run();
+      await replaceAggregateSources(env, id, chans.ids);
+      const agg = await env.DB.prepare("SELECT * FROM aggregates WHERE id = ?")
+        .bind(id).first<AggregateRow>();
+      return json({ aggregate: await aggregateView(env, agg!, origin) }, 201);
+    }
+
+    const aggMatch = /^\/api\/aggregates\/([A-Za-z0-9]+)(\/.*)?$/.exec(path);
+    if (aggMatch) {
+      const [, id, sub] = aggMatch;
+      const agg = await env.DB.prepare("SELECT * FROM aggregates WHERE id = ?")
+        .bind(id).first<AggregateRow>();
+      if (!agg) return json({ error: "聚合 RSS 不存在" }, 404);
+
+      if (!sub && method === "PATCH") {
+        const body = (await req.json()) as {
+          title?: string; sourceIds?: unknown; episodeLimit?: unknown;
+          coverUrl?: unknown; enabled?: boolean;
+        };
+        const title = body.title === undefined ? agg.title : body.title.trim();
+        if (!title || title.length > 100) {
+          return json({ error: "聚合名称必填且不超过 100 字" }, 400);
+        }
+        const limit = body.episodeLimit === undefined
+          ? { ok: true as const, value: agg.episode_limit }
+          : parseAggregateLimit(body.episodeLimit);
+        if (!limit.ok) return json({ error: limit.error }, 400);
+        let chans: { ok: true; ids: string[] } | { ok: false; error: string } | null = null;
+        if (body.sourceIds !== undefined) {
+          chans = await validateSourceIds(env, body.sourceIds);
+          if (!chans.ok) return json({ error: chans.error }, 400);
+        }
+        let coverUrl = agg.cover_url;
+        let coverR2Key = agg.cover_r2_key;
+        let coverMime = agg.cover_mime;
+        if (body.coverUrl !== undefined) {
+          const c = parseCoverUrl(body.coverUrl);
+          if (!c.ok) return json({ error: c.error }, 400);
+          coverUrl = c.value;
+          // 填 URL 覆盖上传图（二选一，后写覆盖先写）
+          if (c.value && coverR2Key && env.AUDIO) {
+            await env.AUDIO.delete(coverR2Key).catch(() => undefined);
+            coverR2Key = null;
+            coverMime = null;
+          }
+        }
+        await env.DB.prepare(
+          `UPDATE aggregates SET title = ?, cover_url = ?, cover_r2_key = ?,
+             cover_mime = ?, enabled = ?, episode_limit = ?, updated_at = ?
+           WHERE id = ?`,
+        ).bind(
+          title, coverUrl, coverR2Key, coverMime,
+          body.enabled === undefined ? agg.enabled : body.enabled ? 1 : 0,
+          limit.value, nowSeconds(), id,
+        ).run();
+        if (chans && chans.ok) await replaceAggregateSources(env, id, chans.ids);
+        await invalidateAggregateRss(env, id);
+        const fresh = await env.DB.prepare("SELECT * FROM aggregates WHERE id = ?")
+          .bind(id).first<AggregateRow>();
+        return json({ aggregate: await aggregateView(env, fresh!, origin) });
+      }
+
+      if (!sub && method === "DELETE") {
+        // 删聚合只删聚合本身与关联，源/节目/音频全保留；上传封面一并删
+        if (agg.cover_r2_key && env.AUDIO) {
+          await env.AUDIO.delete(agg.cover_r2_key).catch(() => undefined);
+        }
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM aggregate_rss_cache WHERE aggregate_id = ?").bind(id),
+          env.DB.prepare("DELETE FROM aggregate_sources WHERE aggregate_id = ?").bind(id),
+          env.DB.prepare("DELETE FROM aggregates WHERE id = ?").bind(id),
+        ]);
+        return json({ ok: true });
+      }
+
+      if (sub === "/rotate-token" && method === "POST") {
+        await env.DB.prepare(
+          "UPDATE aggregates SET token_version = token_version + 1, updated_at = ? WHERE id = ?",
+        ).bind(nowSeconds(), id).run();
+        await invalidateAggregateRss(env, id);
+        const fresh = await env.DB.prepare("SELECT * FROM aggregates WHERE id = ?")
+          .bind(id).first<AggregateRow>();
+        return json({ aggregate: await aggregateView(env, fresh!, origin) });
+      }
+
+      if (sub === "/cover" && method === "POST") {
+        // 后台上传封面：原始图片字节存 R2（建议 1400×1400 JPG/PNG）
+        if (!env.AUDIO) return json({ error: "未绑定 R2，无法上传封面，可改填图片 URL" }, 400);
+        const mime = (req.headers.get("Content-Type") ?? "").split(";")[0].trim().toLowerCase();
+        const extByMime: Record<string, string> = {
+          "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
+        };
+        const ext = extByMime[mime];
+        if (!ext) return json({ error: "封面只支持 JPG / PNG / WebP 图片" }, 400);
+        const buf = await req.arrayBuffer();
+        if (buf.byteLength === 0) return json({ error: "封面文件为空" }, 400);
+        if (buf.byteLength > 5 * 1024 * 1024) {
+          return json({ error: "封面图片不能超过 5MB" }, 400);
+        }
+        const now = nowSeconds();
+        const key = `covers/aggregate-${id}-${now}.${ext}`;
+        await env.AUDIO.put(key, buf, { httpMetadata: { contentType: mime } });
+        if (agg.cover_r2_key && agg.cover_r2_key !== key) {
+          await env.AUDIO.delete(agg.cover_r2_key).catch(() => undefined);
+        }
+        // 上传图覆盖 cover_url（二选一）
+        await env.DB.prepare(
+          `UPDATE aggregates SET cover_url = '', cover_r2_key = ?, cover_mime = ?,
+             cover_updated_at = ?, updated_at = ? WHERE id = ?`,
+        ).bind(key, mime, now, now, id).run();
+        await invalidateAggregateRss(env, id);
+        const fresh = await env.DB.prepare("SELECT * FROM aggregates WHERE id = ?")
+          .bind(id).first<AggregateRow>();
+        return json({ aggregate: await aggregateView(env, fresh!, origin) });
+      }
+
+      if (sub === "/cover" && method === "DELETE") {
+        if (agg.cover_r2_key && env.AUDIO) {
+          await env.AUDIO.delete(agg.cover_r2_key).catch(() => undefined);
+        }
+        await env.DB.prepare(
+          `UPDATE aggregates SET cover_url = '', cover_r2_key = NULL, cover_mime = NULL,
+             cover_updated_at = NULL, updated_at = ? WHERE id = ?`,
+        ).bind(nowSeconds(), id).run();
+        await invalidateAggregateRss(env, id);
+        const fresh = await env.DB.prepare("SELECT * FROM aggregates WHERE id = ?")
+          .bind(id).first<AggregateRow>();
+        return json({ aggregate: await aggregateView(env, fresh!, origin) });
+      }
     }
 
     const sourceMatch = /^\/api\/sources\/([A-Za-z0-9]+)(\/.*)?$/.exec(path);

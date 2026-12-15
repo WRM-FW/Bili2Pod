@@ -255,3 +255,42 @@ export function rssLimitForKeep(keepLimit: number | null | undefined): number {
 export function candidateCapForKeep(keepLimit: number | null | undefined): number {
   return keepLimit === null ? Infinity : (keepLimit ?? DEFAULT_KEEP_LIMIT) + KEEP_BUFFER_EPISODES;
 }
+
+// ---- 聚合 RSS（2026-12-15） ----
+// episode_limit: null = 全部；正整数 N = 混合后取最新 N 集。默认 50。
+
+export const DEFAULT_AGGREGATE_LIMIT = 50;
+
+/** 解析聚合集数上限：undefined -> 默认 50；null/"all" -> 全部(null)；正整数 -> N。 */
+export function parseAggregateLimit(
+  input: unknown,
+): { ok: true; value: number | null } | { ok: false; error: string } {
+  if (input === undefined) return { ok: true, value: DEFAULT_AGGREGATE_LIMIT };
+  if (input === null || input === "all") return { ok: true, value: null };
+  const n = typeof input === "string" && /^\d+$/.test(input.trim())
+    ? Number(input.trim())
+    : input;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > MAX_KEEP_LIMIT) {
+    return { ok: false, error: `聚合集数上限必须是 1-${MAX_KEEP_LIMIT} 的整数，或选择全部` };
+  }
+  return { ok: true, value: n };
+}
+
+/** 聚合 token 派生域：与源 token 分离，避免 id 撞车时互通。 */
+export function aggregateTokenSubject(aggregateId: string): string {
+  return `agg:${aggregateId}`;
+}
+
+/** 校验封面图片 URL：只允许 https 且长度受限；空串 = 清除。 */
+export function parseCoverUrl(
+  input: unknown,
+): { ok: true; value: string } | { ok: false; error: string } {
+  if (typeof input !== "string") return { ok: false, error: "封面 URL 必须是字符串" };
+  const v = input.trim();
+  if (v === "") return { ok: true, value: "" };
+  if (v.length > 2000) return { ok: false, error: "封面 URL 太长" };
+  let u: URL;
+  try { u = new URL(v); } catch { return { ok: false, error: "封面 URL 不合法" }; }
+  if (u.protocol !== "https:") return { ok: false, error: "封面 URL 必须是 https 图片链接" };
+  return { ok: true, value: v };
+}

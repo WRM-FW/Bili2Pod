@@ -12,6 +12,19 @@ globalThis.fetch = async (url, opts) => {
   if (u.endsWith("/api/sources") && opts.method === "GET")
     return json({ sources: [{ id: "abc", title: "t", rssUrl: "https://bili2pod.cc.cd/rss/abc/SECRET.xml" }] });
   if (u.endsWith("/api/sync")) { syncCalls++; return json({ ok: true, dispatched: true }); }
+  if (u.endsWith("/api/aggregates") && opts.method === "GET")
+    return json({ aggregates: [{ id: "agg1", title: "聚合", rssUrl: "https://bili2pod.cc.cd/rss/agg1/AGGSECRET.xml" }] });
+  if (u.endsWith("/api/aggregates") && opts.method === "POST") {
+    const b = JSON.parse(opts.body);
+    assert.equal(b.title, "新聚合");
+    assert.deepEqual(b.sourceIds, ["abc"]);
+    assert.equal(b.coverUrl, "https://example.com/c.jpg");
+    return json({ aggregate: { id: "agg2", title: b.title, rssUrl: "https://bili2pod.cc.cd/rss/agg2/AGGSECRET.xml" } }, 201);
+  }
+  if (u.includes("/api/aggregates/agg1") && opts.method === "PATCH")
+    return json({ aggregate: { id: "agg1", title: "聚合", enabled: JSON.parse(opts.body).enabled ? 1 : 0, rssUrl: "https://bili2pod.cc.cd/rss/agg1/AGGSECRET.xml" } });
+  if (u.includes("/api/aggregates/agg1") && opts.method === "DELETE")
+    return json({ ok: true });
   return json({ error: "nf" }, 404);
 };
 const rpc = async (body, token = "test-mcp") => {
@@ -29,7 +42,7 @@ const init = await rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { 
 assert.equal(init.body.result.serverInfo.name, "bili2pod-mcp");
 const list = await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" });
 const names = list.body.result.tools.map((t) => t.name);
-assert.equal(names.length, 14);
+assert.equal(names.length, 21);
 for (const bad of ["delete_source", "rotate_rss_token", "cleanup_now"]) assert.ok(!names.includes(bad));
 // notification 202
 assert.equal((await rpc({ jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
@@ -48,4 +61,18 @@ const s2 = await rpc({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { na
 assert.ok(s2.body.result.isError && s2.body.result.content[0].text.includes("冷却"));
 assert.equal(syncCalls, 1);
 assert.equal(checkCooldown("x", Date.now() + 11 * 60 * 1000).ok, true);
+// 聚合：列表脱敏、创建带 cover_url、暂停、删除需 confirm、取链接
+const la = await rpc({ jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "list_aggregates", arguments: {} } });
+assert.ok(!la.body.result.content[0].text.includes("AGGSECRET"));
+const ca = await rpc({ jsonrpc: "2.0", id: 11, method: "tools/call", params: { name: "create_aggregate", arguments: { title: "新聚合", source_ids: ["abc"], cover_url: "https://example.com/c.jpg" } } });
+assert.ok(!ca.body.result.isError);
+assert.ok(!ca.body.result.content[0].text.includes("AGGSECRET"));
+const pa = await rpc({ jsonrpc: "2.0", id: 12, method: "tools/call", params: { name: "pause_aggregate", arguments: { aggregate_id: "agg1" } } });
+assert.ok(pa.body.result.content[0].text.includes('"enabled": 0'));
+const daBad = await rpc({ jsonrpc: "2.0", id: 13, method: "tools/call", params: { name: "delete_aggregate", arguments: { aggregate_id: "agg1" } } });
+assert.ok(daBad.body.result.isError);
+const da = await rpc({ jsonrpc: "2.0", id: 14, method: "tools/call", params: { name: "delete_aggregate", arguments: { aggregate_id: "agg1", confirm: true } } });
+assert.ok(!da.body.result.isError);
+const ga = await rpc({ jsonrpc: "2.0", id: 15, method: "tools/call", params: { name: "get_aggregate_rss_url", arguments: { aggregate_id: "agg1" } } });
+assert.ok(ga.body.result.content[0].text.includes("AGGSECRET"));
 console.log("mcp tests OK");

@@ -13,7 +13,7 @@ import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
 import { BiliClient } from "./bili.ts";
 import { cleanupExpired } from "./cleanup.ts";
 import { prepareAudio } from "./download.ts";
-import { publicOrigin, regenerateRss } from "./rss.ts";
+import { invalidateAggregatesForSource, publicOrigin, regenerateRss } from "./rss.ts";
 import { getSetting, loadBiliCookie } from "./store.ts";
 import type {
   BiliVideoItem,
@@ -305,7 +305,10 @@ export class SyncWorkflow extends WorkflowEntrypoint<Env, SyncParams> {
           )
             .bind(source.id)
             .first<SourceRow>();
-          if (fresh) await regenerateRss(env, fresh, origin);
+          if (fresh) {
+            await regenerateRss(env, fresh, origin);
+            await invalidateAggregatesForSource(env, fresh.id);
+          }
         }
       }
       await env.DB.prepare(

@@ -48,6 +48,23 @@ export interface SourceRow {
   last_error: string | null;
 }
 
+export interface AggregateRow {
+  id: string;
+  title: string;
+  /** https 图片 URL 封面（MCP/后台填写）；与 cover_r2_key 二选一 */
+  cover_url: string;
+  /** 后台上传封面的 R2 key；与 cover_url 二选一 */
+  cover_r2_key: string | null;
+  cover_mime: string | null;
+  cover_updated_at: number | null;
+  enabled: number;
+  token_version: number;
+  /** 聚合 RSS 总集数上限：null = 全部，默认 50 */
+  episode_limit: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
 export interface EpisodeRow {
   id: string;
   bvid: string;

@@ -14,7 +14,7 @@
 
 Bili2Pod 是一个自托管的私人播客工具：把哔哩哔哩（B 站）UP 主投稿、个人收藏夹和「稍后再看」转换成各自独立的 RSS 订阅源，音频以 AAC 保存到自己的 Cloudflare R2，再用 Apple Podcasts 等支持 RSS 的播客客户端通过 URL 订阅收听。
 
-它面向个人使用，不需要自己维护一台常驻服务器。抓取由 GitHub Actions 定时运行，Cloudflare Worker 负责数据写入、RSS 和音频播放。日常控制推荐通过云端 MCP Server 交给 AI Agent 完成（查状态、加源、改保留集数、触发同步），手机上没电脑也能用；网页管理后台作为辅助，用于登录配置、复制 RSS 等操作。
+它面向个人使用，不需要自己维护一台常驻服务器。抓取由 GitHub Actions 定时运行，Cloudflare Worker 负责数据写入、RSS 和音频播放。日常控制推荐通过云端 MCP Server 交给 AI Agent 完成（查状态、加源、改保留集数、触发同步、创建聚合 RSS），手机上没电脑也能用；网页管理后台作为辅助，用于登录配置、复制 RSS 等操作。
 
 > 本项目与哔哩哔哩无隶属或合作关系。部署前请先阅读文末的[隐私与安全](#隐私与安全)、[免责声明](#免责声明)和[许可证](#许可证)。
 
@@ -29,8 +29,9 @@ Bili2Pod 是一个自托管的私人播客工具：把哔哩哔哩（B 站）UP 
 - 抓取范围按保留集数：保留 N 集时抓取多 P 展开后最多 N+10 集候选（10 集失败缓冲），超出不建节目不下载；全部拉取时分页拉完、候选不限（下载每轮最多 50 集，积压多轮补齐）。「稍后再看」多 P 整条跳过。每日清理把每源关联修剪到候选上限（全部拉取不修剪集数，但解除稍后再看多 P 关联），无源引用的孤儿节目与音频一并删除。
 - 音频保留 30 天（自拉取起算），到期删副本、元数据保留；R2 总用量超过 9 GB 时按拉取时间最旧优先删副本（含未满 30 天）到 8.5 GB 以下，避免新下载卡住。删除订阅源会级联删除仅属于该源的节目与音频，被其他源共享的保留。
 - RSS、音频和封面地址均带每源独立 token；后台可重新生成 token，旧 RSS 地址随即失效。
-- **云端 MCP Server（推荐的主要控制方式）**：独立 Worker 部署在自己的域名下，AI Agent 连上后即可用自然语言查统计、列订阅源与每集占用、添加订阅源、改保留集数、暂停/恢复、手动同步。工具分级与安全边界见[MCP Server](#mcp-server推荐)。
-- 中文管理后台（辅助）：添加、启用/停用、删除订阅源，设置每源保留集数，查看每源拉取集数/已落盘/待下载/存储占用并展开每集占用，复制 RSS 地址。
+- **云端 MCP Server（推荐的主要控制方式）**：独立 Worker 部署在自己的域名下，AI Agent 连上后即可用自然语言查统计、列订阅源与每集占用、添加订阅源、改保留集数、暂停/恢复、手动同步、创建/编辑/暂停聚合 RSS。工具分级与安全边界见[MCP Server](#mcp-server推荐)。
+- **聚合型 RSS**：可创建多个聚合，把多个频道混合成一条 RSS（名称自定义、频道自选、总集数上限默认最新 50 集可改全部/自定义、按视频发布时间混排并去重、标题带频道名前缀）。封面可自定义：网页后台上传图片（存 R2）或填 https 图片 URL，MCP 创建/编辑时也可填 `cover_url`，不设置用默认封面（建议 1400×1400）。聚合可暂停（RSS 输出空频道，链接不变）/恢复/删除，删聚合不影响频道与音频；创建后直接复制链接订阅，无需等同步。
+- 中文管理后台（辅助）：添加、启用/停用、删除订阅源，设置每源保留集数，查看每源拉取集数/已落盘/待下载/存储占用并展开每集占用，复制 RSS 地址；创建、编辑、暂停、删除聚合 RSS 并自定义封面。
 
 ## 架构
 
@@ -156,6 +157,7 @@ Cookie 和 token 只放在 Secrets 中，不要提交到仓库，也不要出现
 3. 同步：每晚 23:30（北京时间）定时自动同步；添加订阅源不会自动同步，新源需手动触发一次或等当晚定时。手动触发：点后台「同步」/「立即同步全部」通过 GitHub Actions 触发，前提是已在后台「GitHub Token（同步触发）」卡片填入 Fine-grained token（仅授权本仓库、Actions 权限 Read and write），token 加密保存在 D1 中。未填时点同步会提示先配置；也可直接在 GitHub Actions 页面手动运行 `bili2pod-sync` 工作流。
 4. 同步完成后，在后台订阅源卡片上点「复制 RSS」。
 5. 在 iPhone 的 Apple Podcasts 中打开「资料库」，选择通过 URL 添加节目，粘贴 RSS 地址即可订阅。其他支持 RSS 的播客客户端同理。
+6. 聚合 RSS（可选）：在后台「订阅源」页下方「聚合 RSS」区点「创建聚合」，填名称、勾选频道、选总集数上限（默认最新 50 集），封面可上传图片或填 https 图片 URL；或直接让 AI Agent 通过 MCP 创建。聚合按视频发布时间混合各频道已落盘节目并去重，创建后复制链接订阅即可，不必等同步。暂停聚合后 RSS 输出空频道，恢复后集数回来，链接不变。
 
 使用须知：
 
@@ -196,9 +198,9 @@ Cookie 和 token 只放在 Secrets 中，不要提交到仓库，也不要出现
 
 ### 工具清单
 
-- 只读：`get_stats`（总览统计）、`list_sources`（源列表与每源占用，RSS 私链脱敏）、`list_episodes`（某源每集占用）、`list_sync_runs`（同步记录）、`cookie_status`、`gh_token_status`、`list_fav_folders`（收藏夹列表）、`get_rss_url`（单独取某源 RSS 私链）。
-- 普通写：`add_source`（添加订阅源，不自动同步）、`set_keep_limit`（改保留集数）、`pause_source` / `resume_source`、`sync_source` / `sync_all`（手动同步，10 分钟冷却防滥触发）。
-- 不暴露：删源、换 RSS Token、立即清理；写 Cookie、写 GitHub Token、ingest 接口永不暴露。这些操作请用网页后台完成。
+- 只读：`get_stats`（总览统计）、`list_sources`（源列表与每源占用，RSS 私链脱敏）、`list_episodes`（某源每集占用）、`list_sync_runs`（同步记录）、`cookie_status`、`gh_token_status`、`list_fav_folders`（收藏夹列表）、`get_rss_url`（单独取某源 RSS 私链）、`list_aggregates`（聚合列表，私链脱敏）、`get_aggregate_rss_url`（单独取聚合 RSS 私链）。
+- 普通写：`add_source`（添加订阅源，不自动同步）、`set_keep_limit`（改保留集数）、`pause_source` / `resume_source`、`sync_source` / `sync_all`（手动同步，10 分钟冷却防滥触发）、`create_aggregate` / `update_aggregate`（创建/编辑聚合，可填 `cover_url` https 封面）、`pause_aggregate` / `resume_aggregate`、`delete_aggregate`（需 `confirm: true`，只删聚合本身）。
+- 不暴露：删源、换 RSS Token、立即清理；写 Cookie、写 GitHub Token、ingest 接口永不暴露。这些操作请用网页后台完成。聚合封面上传图片也在网页后台完成。
 
 ### 部署 MCP Worker
 
@@ -229,7 +231,7 @@ npx wrangler secret put MCP_TOKEN     # 自己生成一串长随机字符串，�
 }
 ```
 
-连上后 Agent 会自动读到工具列表与说明，直接用自然语言下达即可，例如「查一下 Bili2Pod 状态」「把这个 UP 主加为订阅源，保留 20 集」「同步全部」。注意拿到 `MCP_TOKEN` 就能加源和触发同步，只填进自己使用的 Agent，不要外传。 Agent 提交同步 Action 后不需要等待运行完成（耗时较长），提交后直接把 RSS 订阅链接给用户即可，节目会在后台陆续落盘。
+连上后 Agent 会自动读到工具列表与说明，直接用自然语言下达即可，例如「查一下 Bili2Pod 状态」「把这个 UP 主加为订阅源，保留 20 集」「同步全部」「把这三个频道做成一个聚合 RSS，叫通勤精选」。注意拿到 `MCP_TOKEN` 就能加源和触发同步，只填进自己使用的 Agent，不要外传。 Agent 提交同步 Action 后不需要等待运行完成（耗时较长），提交后直接把 RSS 订阅链接给用户即可，节目会在后台陆续落盘。
 
 ## 故障排查
 
