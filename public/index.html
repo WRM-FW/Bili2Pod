@@ -578,6 +578,7 @@ footer.page-foot a:hover{color:var(--text)}
       <span class="seg-lens"></span>
       <button data-view="overview" role="tab" aria-selected="true">概览</button>
       <button data-view="sources" role="tab" aria-selected="false">订阅源</button>
+      <button data-view="aggregates" role="tab" aria-selected="false">聚合源</button>
       <button data-view="settings" role="tab" aria-selected="false">设置</button>
     </div>
 
@@ -660,13 +661,16 @@ footer.page-foot a:hover{color:var(--text)}
         </button>
       </div>
       <div class="list" id="sourceList"></div>
+    </section>
 
-      <div class="sec-head" style="margin-top:30px">
-        <h2>聚合 RSS</h2><span class="aside" id="aggCount">0 个</span><div class="rule"></div>
+    <!-- aggregates -->
+    <section class="view" data-view="aggregates" hidden>
+      <div class="sec-head">
+        <h2>聚合源</h2><span class="aside" id="aggCount">0 个</span><div class="rule"></div>
         <span class="aside">多频道混合一条 RSS</span>
       </div>
       <div class="row" style="gap:10px;margin-bottom:14px;align-items:center">
-        <p class="mini-note grow" style="margin:0">把多个频道混合成一条订阅：按发布时间混排、去重，标题带频道名前缀。创建后直接复制链接订阅，无需等同步。</p>
+        <p class="mini-note grow" style="margin:0">把多个频道混合成一条订阅：按发布时间混排，集数为所选频道之和，标题带频道名前缀。创建后直接复制链接订阅，无需等同步。</p>
         <button class="btn primary" id="addAggBtn" style="height:46px">
           <svg class="ic"><use href="#i-plus"/></svg><span class="hide-s">创建聚合</span><span class="sr">创建聚合 RSS</span>
         </button>
@@ -727,6 +731,7 @@ footer.page-foot a:hover{color:var(--text)}
 <nav class="glass dock" id="dock" aria-label="主导航">
   <button data-view="overview" aria-selected="true"><svg class="ic"><use href="#i-gauge"/></svg><span>概览</span></button>
   <button data-view="sources" aria-selected="false"><svg class="ic"><use href="#i-rss"/></svg><span>订阅源</span></button>
+  <button data-view="aggregates" aria-selected="false"><svg class="ic"><use href="#i-list"/></svg><span>聚合源</span></button>
   <button data-view="settings" aria-selected="false"><svg class="ic"><use href="#i-sliders"/></svg><span>设置</span></button>
 </nav>
 
