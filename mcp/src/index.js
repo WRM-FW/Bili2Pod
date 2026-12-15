@@ -31,9 +31,9 @@ const TOOLS = [
   { name: "resume_source", description: "恢复某订阅源", inputSchema: { type: "object", properties: { source_id: { type: "string" } }, required: ["source_id"] } },
   { name: "sync_source", description: "手动触发同步（GitHub Actions，10 分钟冷却）。提交成功后不要等待 Action 运行完成（耗时长），直接用 get_rss_url 取 RSS 订阅链接给用户即可", inputSchema: { type: "object", properties: { source_id: { type: "string" } }, required: ["source_id"] } },
   { name: "sync_all", description: "手动触发全部源同步（GitHub Actions，10 分钟冷却）。提交成功后不要等待 Action 运行完成（耗时长），直接把相关源的 RSS 订阅链接（get_rss_url）给用户即可", inputSchema: { type: "object", properties: {} } },
-  { name: "list_aggregates", description: "列出全部聚合 RSS（名称、包含频道、集数上限、已落盘集数、启用状态；RSS 私链脱敏，用 get_aggregate_rss_url 单独取）", inputSchema: { type: "object", properties: {} } },
-  { name: "create_aggregate", description: "创建聚合 RSS：多个频道混合成一条 RSS（按视频发布时间混排、去重、标题带频道名前缀）。title 自定义名称；source_ids 频道 id 数组（先 list_sources 拿 id）；episode_limit 总集数上限数字或 'all'，默认50；cover_url 可选 https 图片封面 URL（建议 1400×1400，也可在网页后台上传）。创建后无需等同步，直接用 get_aggregate_rss_url 取链接给用户", inputSchema: { type: "object", properties: { title: { type: "string" }, source_ids: { type: "array", items: { type: "string" } }, episode_limit: {}, cover_url: { type: "string" } }, required: ["title", "source_ids"] } },
-  { name: "update_aggregate", description: "编辑聚合 RSS：改名、增删频道（source_ids 全量替换）、改总集数上限 episode_limit（数字或 'all'）、改封面 cover_url（https 图片 URL，空串清除回默认封面）。只传要改的字段", inputSchema: { type: "object", properties: { aggregate_id: { type: "string" }, title: { type: "string" }, source_ids: { type: "array", items: { type: "string" } }, episode_limit: {}, cover_url: { type: "string" } }, required: ["aggregate_id"] } },
+  { name: "list_aggregates", description: "列出全部聚合 RSS（名称、包含频道、可选集数上限（null=全部，各频道集数之和）、已落盘集数、启用状态；RSS 私链脱敏，用 get_aggregate_rss_url 单独取）", inputSchema: { type: "object", properties: {} } },
+  { name: "create_aggregate", description: "创建聚合 RSS：多个频道混合成一条 RSS（按视频发布时间混排、标题带频道名前缀；集数默认包含各频道全部已落盘集，总数=各频道集数之和）。title 自定义名称；source_ids 频道 id 数组（先 list_sources 拿 id）；episode_limit 可选总集数上限数字或 'all'，默认全部（各频道之和）；cover_url 可选 https 图片封面 URL（建议 1400×1400，也可在网页后台上传）。创建后无需等同步，直接用 get_aggregate_rss_url 取链接给用户", inputSchema: { type: "object", properties: { title: { type: "string" }, source_ids: { type: "array", items: { type: "string" } }, episode_limit: {}, cover_url: { type: "string" } }, required: ["title", "source_ids"] } },
+  { name: "update_aggregate", description: "编辑聚合 RSS：改名、增删频道（source_ids 全量替换）、改可选总集数上限 episode_limit（数字或 'all'，默认全部=各频道集数之和）、改封面 cover_url（https 图片 URL，空串清除回默认封面）。只传要改的字段", inputSchema: { type: "object", properties: { aggregate_id: { type: "string" }, title: { type: "string" }, source_ids: { type: "array", items: { type: "string" } }, episode_limit: {}, cover_url: { type: "string" } }, required: ["aggregate_id"] } },
   { name: "pause_aggregate", description: "暂停聚合 RSS（RSS 输出空频道，链接不变；恢复后集数回来）", inputSchema: { type: "object", properties: { aggregate_id: { type: "string" } }, required: ["aggregate_id"] } },
   { name: "resume_aggregate", description: "恢复聚合 RSS", inputSchema: { type: "object", properties: { aggregate_id: { type: "string" } }, required: ["aggregate_id"] } },
   { name: "delete_aggregate", description: "删除聚合 RSS 本身（不删频道、节目与音频）。必须传 confirm:true", inputSchema: { type: "object", properties: { aggregate_id: { type: "string" }, confirm: { type: "boolean" } }, required: ["aggregate_id", "confirm"] } },
@@ -121,7 +121,7 @@ async function callTool(env, name, args = {}) {
     case "create_aggregate": {
       const d = await api(env, "POST", "/api/aggregates", {
         title: args.title, sourceIds: args.source_ids,
-        episodeLimit: args.episode_limit === undefined ? 50 : args.episode_limit,
+        episodeLimit: args.episode_limit === undefined ? "all" : args.episode_limit,
         coverUrl: args.cover_url,
       });
       return { aggregate: maskAggregate(d.aggregate), note: "聚合已创建，无需等同步，直接用 get_aggregate_rss_url 取 RSS 订阅链接给用户即可。" };

@@ -194,12 +194,15 @@ export async function deleteRssCache(env: Env, sourceId: string): Promise<void> 
 }
 
 // ---- 聚合 RSS ----
-// 多源混合：只取 ready 集、按 episode 去重（频道名前缀取 position
-// 最靠前的源）、统一按视频 pubdate DESC、总上限 episode_limit（null=全部）。
+// 多源混合：只取 ready 集、统一按视频 pubdate DESC。默认不限集数，
+// 总数 = 各频道 ready 集数之和（跨源同集按频道各出一集，GUID 带源后缀区分）；
+// episode_limit 为可选上限（null=全部）。
 // 暂停（enabled=0）时输出空频道（URL 不变，恢复即回集）。
 
 export interface AggregateRssEpisode extends RssEpisode {
   source_title: string;
+  source_id: string;
+  dup_count: number;
 }
 
 export async function aggregateRssEpisodes(
@@ -207,24 +210,17 @@ export async function aggregateRssEpisodes(
   aggregate: Pick<AggregateRow, "id" | "episode_limit">,
 ): Promise<AggregateRssEpisode[]> {
   const { results } = await env.DB.prepare(
-    `SELECT episode_id, audio_id, bvid, cid, title, description, cover,
-            pubdate, added_at, duration, size, source_title
-     FROM (
-       SELECT e.id AS episode_id, a.id AS audio_id, e.bvid, e.cid, e.title,
-              e.description, e.cover, e.pubdate, se.added_at, e.duration,
-              a.size, s.title AS source_title,
-              ROW_NUMBER() OVER (
-                PARTITION BY e.id ORDER BY ags.position ASC, s.created_at ASC
-              ) AS rn
-       FROM aggregate_sources ags
-       JOIN sources s ON s.id = ags.source_id
-       JOIN source_episodes se ON se.source_id = s.id
-       JOIN episodes e ON e.id = se.episode_id
-       JOIN audio a ON a.episode_id = e.id AND a.status = 'ready'
-       WHERE ags.aggregate_id = ?
-     )
-     WHERE rn = 1
-     ORDER BY pubdate DESC, added_at DESC
+    `SELECT e.id AS episode_id, a.id AS audio_id, e.bvid, e.cid, e.title,
+            e.description, e.cover, e.pubdate, se.added_at, e.duration,
+            a.size, s.title AS source_title, s.id AS source_id,
+            COUNT(*) OVER (PARTITION BY e.id) AS dup_count
+     FROM aggregate_sources ags
+     JOIN sources s ON s.id = ags.source_id
+     JOIN source_episodes se ON se.source_id = s.id
+     JOIN episodes e ON e.id = se.episode_id
+     JOIN audio a ON a.episode_id = e.id AND a.status = 'ready'
+     WHERE ags.aggregate_id = ?
+     ORDER BY e.pubdate DESC, se.added_at DESC, ags.position ASC
      LIMIT ?`,
   )
     .bind(aggregate.id, aggregate.episode_limit ?? -1)
@@ -266,11 +262,13 @@ export function buildAggregateRssXml(
           const pub = new Date(pubTs * 1000).toUTCString();
           const desc = `${ep.description || ep.title}\n\n原视频：https://www.bilibili.com/video/${ep.bvid}`;
           const itemTitle = ep.source_title ? `${ep.source_title} · ${ep.title}` : ep.title;
+          // 跨源同集各出一集（总数=各频道之和），GUID 带源后缀避免客户端去重吞集
+          const guid = ep.dup_count > 1 ? `${ep.bvid}:${ep.cid}:${ep.source_id}` : `${ep.bvid}:${ep.cid}`;
           return `    <item>
       <title>${escapeXml(itemTitle)}</title>
       <description>${escapeXml(desc)}</description>
       <itunes:summary>${escapeXml(desc)}</itunes:summary>
-      <guid isPermaLink="false">${escapeXml(ep.bvid)}:${ep.cid}</guid>
+      <guid isPermaLink="false">${escapeXml(guid)}</guid>
       <pubDate>${pub}</pubDate>
       <enclosure url="${escapeXml(audioUrl)}" length="${ep.size}" type="audio/x-m4a"/>
       <itunes:duration>${formatDuration(ep.duration)}</itunes:duration>
@@ -283,7 +281,7 @@ export function buildAggregateRssXml(
     : "";
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<!-- bili2pod-aggregate-rss-v1 -->
+<!-- bili2pod-aggregate-rss-v2 -->
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>${escapeXml(title)}</title>
@@ -373,7 +371,7 @@ export async function getAggregateRss(
     cached &&
     cached.origin === origin &&
     cached.token_version === aggregate.token_version &&
-    cached.xml.includes("bili2pod-aggregate-rss-v1")
+    cached.xml.includes("bili2pod-aggregate-rss-v2")
   ) {
     return cached.xml;
   }

@@ -794,12 +794,11 @@ footer.page-foot a:hover{color:var(--text)}
         <div class="agg-pick" id="aggPick"></div>
       </div>
       <div>
-        <div class="lbl">总集数上限</div>
+        <div class="lbl">集数（默认全部，各频道集数之和）</div>
         <div class="row" style="gap:8px;align-items:center">
           <div class="seg tiny" id="aggLimitSeg" data-seg style="flex:1">
             <span class="seg-lens"></span>
-            <button data-value="50" aria-selected="true" style="flex:1">最新 50 集</button>
-            <button data-value="all" aria-selected="false" style="flex:1">全部</button>
+            <button data-value="all" aria-selected="true" style="flex:1">全部（各频道之和）</button>
             <button data-value="custom" aria-selected="false" style="flex:1">自定义</button>
           </div>
           <input class="field" id="aggLimitCustom" type="number" min="1" max="10000" value="100" hidden style="width:78px;height:32px;border-radius:10px;padding:0 8px;text-align:center">
@@ -1202,7 +1201,7 @@ function paintEpisodes(id, failed) {
 
 
 /* ── aggregates ── */
-const aggLimitLabel = (n) => (n === null ? '全部集数' : '最新 ' + (n ?? 50) + ' 集');
+const aggLimitLabel = (n) => (n === null || n === undefined ? '全部集数（各频道之和）' : '最新 ' + n + ' 集');
 function aggregateCard(a) {
   const chans = a.channels || [];
   const names = chans.map((c) => c.title).join('、');
@@ -1225,7 +1224,7 @@ function aggregateCard(a) {
     <div class="figures">
       <div class="kv"><b>${fmtNum(a.readyEpisodeCount)}</b><small>已落盘集数</small></div>
       <div class="kv"><b>${fmtNum(chans.length)}</b><small>包含频道</small></div>
-      <div class="kv"><b style="font-size:17px">${a.episode_limit === null ? '全部' : fmtNum(a.episode_limit)}</b><small>集数上限</small></div>
+      <div class="kv"><b style="font-size:17px">${a.episode_limit === null ? '全部' : fmtNum(a.episode_limit)}</b><small>集数</small></div>
     </div>
     <div class="rssrow">
       <div class="rssbox">
@@ -1289,9 +1288,9 @@ function openAgg(agg) {
         <span class="meta">${esc(typeName[s.type] || s.type)} · ${fmtNum(s.stats && s.stats.readyCount)} 集已落盘</span>
       </label>`).join('')
     : '<p class="mini-note" style="margin:4px">还没有订阅源，先添加频道再创建聚合。</p>';
-  const lim = agg ? agg.episode_limit : 50;
-  setSeg($('#aggLimitSeg'), lim === null ? 'all' : Number(lim) === 50 ? '50' : 'custom');
-  if (lim !== null && Number(lim) !== 50) $('#aggLimitCustom').value = Number(lim);
+  const lim = agg ? agg.episode_limit : null;
+  setSeg($('#aggLimitSeg'), lim === null || lim === undefined ? 'all' : 'custom');
+  if (lim !== null && lim !== undefined) $('#aggLimitCustom').value = Number(lim);
   updateAggLimit();
   $('#aggCoverUrl').value = agg ? (agg.cover_url || '') : '';
   $('#aggCoverFile').value = '';
@@ -1307,7 +1306,7 @@ async function submitAgg() {
   const sourceIds = $$('#aggPick input:checked').map((i) => i.value);
   if (!sourceIds.length) { $('#aggMsg').textContent = '请至少选择一个频道'; return; }
   const lv = segValue($('#aggLimitSeg'));
-  const episodeLimit = lv === 'all' ? 'all' : lv === '50' ? 50 : Number($('#aggLimitCustom').value);
+  const episodeLimit = lv === 'all' ? 'all' : Number($('#aggLimitCustom').value);
   if (lv === 'custom' && (!Number.isInteger(episodeLimit) || episodeLimit < 1 || episodeLimit > 10000)) {
     $('#aggMsg').textContent = '自定义上限需为 1–10000';
     return;

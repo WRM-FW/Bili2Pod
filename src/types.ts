@@ -59,7 +59,7 @@ export interface AggregateRow {
   cover_updated_at: number | null;
   enabled: number;
   token_version: number;
-  /** 聚合 RSS 总集数上限：null = 全部，默认 50 */
+  /** 聚合 RSS 可选总集数上限：null = 全部（默认，各频道集数之和） */
   episode_limit: number | null;
   created_at: number;
   updated_at: number;

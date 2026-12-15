@@ -140,7 +140,7 @@ async function aggregateView(env: Env, agg: AggregateRow, origin: string) {
      WHERE ags.aggregate_id = ? ORDER BY ags.position ASC, s.created_at ASC`,
   ).bind(agg.id).all<{ id: string; title: string; type: string; cover: string; enabled: number }>();
   const count = await env.DB.prepare(
-    `SELECT COUNT(DISTINCT e.id) AS n
+    `SELECT COUNT(*) AS n
      FROM aggregate_sources ags
      JOIN source_episodes se ON se.source_id = ags.source_id
      JOIN episodes e ON e.id = se.episode_id
@@ -153,7 +153,7 @@ async function aggregateView(env: Env, agg: AggregateRow, origin: string) {
     coverDisplayUrl: aggregateCoverUrl(agg, origin),
     sourceIds: chans.map((c) => c.id),
     channels: chans,
-    readyEpisodeCount: count?.n ?? 0,
+    readyEpisodeCount: agg.episode_limit === null ? (count?.n ?? 0) : Math.min(count?.n ?? 0, agg.episode_limit),
   };
 }
 

@@ -1,5 +1,5 @@
 -- 聚合型 RSS（2026-12-15）：多频道混合成一条 RSS，独立于 sources，
--- 不参与抓取/清理。episode_limit NULL = 全部，默认 50。
+-- 不参与抓取/清理。episode_limit NULL = 全部（默认，各频道集数之和）。
 -- 封面：cover_url（https 图片 URL，MCP/后台可填）与 cover_r2_key
 -- （后台上传存 R2）二选一，后写覆盖先写；都空用原版默认封面。
 
@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS aggregates (
   cover_updated_at INTEGER,
   enabled          INTEGER NOT NULL DEFAULT 1,
   token_version    INTEGER NOT NULL DEFAULT 1,
-  episode_limit    INTEGER DEFAULT 50,
+  episode_limit    INTEGER,
   created_at       INTEGER NOT NULL,
   updated_at       INTEGER NOT NULL
 );

@@ -28,6 +28,7 @@ function makeEnv() {
     "0002_rss_cache.sql",
     "0003_source_keep_limit.sql",
     "0004_aggregates.sql",
+    "0005_aggregate_limit_all.sql",
   ]) {
     db.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), "utf8"));
   }
@@ -129,7 +130,7 @@ async function api(ctx: ReturnType<typeof makeEnv>, method: string, path: string
 }
 
 test("聚合上限与封面 URL 解析", () => {
-  assert.deepEqual(parseAggregateLimit(undefined), { ok: true, value: 50 });
+  assert.deepEqual(parseAggregateLimit(undefined), { ok: true, value: null }); // 默认全部=各频道之和
   assert.deepEqual(parseAggregateLimit("all"), { ok: true, value: null });
   assert.deepEqual(parseAggregateLimit(null), { ok: true, value: null });
   assert.deepEqual(parseAggregateLimit(20), { ok: true, value: 20 });
@@ -141,7 +142,7 @@ test("聚合上限与封面 URL 解析", () => {
   assert.equal(parseCoverUrl("javascript:alert(1)").ok, false);
 });
 
-test("聚合 RSS：去重、pubdate 混排、频道名前缀、总上限、封面优先级", async () => {
+test("聚合 RSS：集数=各频道之和、pubdate 混排、频道名前缀、可选上限、封面优先级", async () => {
   const ctx = makeEnv();
   seed(ctx);
   const created = await api(ctx, "POST", "/api/aggregates", {
@@ -151,11 +152,11 @@ test("聚合 RSS：去重、pubdate 混排、频道名前缀、总上限、封�
   assert.equal(created.status, 201);
   const agg = (created.data as { aggregate: AggregateRow & { rssUrl: string; readyEpisodeCount: number; sourceIds: string[] } }).aggregate;
   assert.deepEqual(agg.sourceIds, ["s2", "s1"]); // 去重保序
-  assert.equal(agg.readyEpisodeCount, 4); // 共享集只计一次
+  assert.equal(agg.readyEpisodeCount, 3); // 可选上限 3 截断（频道和为 5）
   assert.match(agg.rssUrl, /^https:\/\/podcast\.example\.com\/rss\/[A-Za-z0-9]+\/[A-Za-z0-9_-]+\.xml$/);
 
   const eps = await aggregateRssEpisodes(ctx.env, agg);
-  assert.deepEqual(eps.map((e) => e.episode_id), ["e3", "e2", "e4"]); // 上限 3，pubdate DESC
+  assert.deepEqual(eps.map((e) => e.episode_id), ["e3", "e2", "e2"]); // 上限 3，pubdate DESC，共享集两频道各一
   assert.equal(eps[1].source_title, "频道乙"); // position 靠前（s2 在前）
 
   const xml = await getAggregateRss(ctx.env, agg, "https://podcast.example.com");
@@ -172,7 +173,7 @@ test("聚合 RSS：去重、pubdate 混排、频道名前缀、总上限、封�
   const patched = await api(ctx, "PATCH", `/api/aggregates/${agg.id}`, { episodeLimit: "all" });
   assert.equal(patched.status, 200);
   const fresh = ctx.db.prepare("SELECT * FROM aggregates WHERE id=?").get(agg.id) as unknown as AggregateRow;
-  assert.equal((await aggregateRssEpisodes(ctx.env, fresh)).length, 4);
+  assert.equal((await aggregateRssEpisodes(ctx.env, fresh)).length, 5); // 全部 = s1 的 2 + s2 的 3
 
   // 暂停 -> 空频道；恢复 -> 回集
   await api(ctx, "PATCH", `/api/aggregates/${agg.id}`, { enabled: false });
@@ -182,7 +183,7 @@ test("聚合 RSS：去重、pubdate 混排、频道名前缀、总上限、封�
   assert.ok(pausedXml.includes("<title>我的聚合</title>"));
   await api(ctx, "PATCH", `/api/aggregates/${agg.id}`, { enabled: true });
   const resumed = ctx.db.prepare("SELECT * FROM aggregates WHERE id=?").get(agg.id) as unknown as AggregateRow;
-  assert.equal(((await getAggregateRss(ctx.env, resumed, "https://podcast.example.com")).match(/<item>/g) ?? []).length, 4);
+  assert.equal(((await getAggregateRss(ctx.env, resumed, "https://podcast.example.com")).match(/<item>/g) ?? []).length, 5);
 });
 
 test("聚合封面：上传覆盖 URL、填 URL 覆盖上传、清除回默认", async () => {
@@ -273,4 +274,24 @@ test("聚合 token 与源 token 域分离；buildAggregateRssXml 转义", async 
   const xml = buildAggregateRssXml(agg, ["甲"], [], "https://podcast.example.com", "tok");
   assert.ok(xml.includes("<title>A&amp;B</title>"));
   assert.ok(xml.includes("/podcast-cover.jpg?v=5"));
+});
+
+test("聚合默认全部且集数=各频道之和，跨源同集 GUID 区分，0005 迁移改不限", async () => {
+  const ctx = makeEnv();
+  seed(ctx);
+  const created = await api(ctx, "POST", "/api/aggregates", { title: "默认聚合", sourceIds: ["s1", "s2"] });
+  assert.equal(created.status, 201);
+  const agg = (created.data as { aggregate: AggregateRow & { readyEpisodeCount: number } }).aggregate;
+  assert.equal(agg.episode_limit, null);
+  assert.equal(agg.readyEpisodeCount, 5); // 2 + 3
+  const xml = await getAggregateRss(ctx.env, agg, "https://podcast.example.com");
+  assert.equal((xml.match(/<item>/g) ?? []).length, 5);
+  const guids = [...xml.matchAll(/<guid[^>]*>([^<]+)<\/guid>/g)].map((m) => m[1]);
+  assert.equal(new Set(guids).size, 5); // 共享集两条 GUID 不同
+  // 模拟旧数据 episode_limit=50，跑 0005 后变不限且缓存清空
+  ctx.db.prepare("UPDATE aggregates SET episode_limit=50").run();
+  ctx.db.exec(readFileSync(new URL("../migrations/0005_aggregate_limit_all.sql", import.meta.url), "utf8"));
+  const row = ctx.db.prepare("SELECT episode_limit FROM aggregates WHERE id=?").get(agg.id) as unknown as { episode_limit: number | null };
+  assert.equal(row.episode_limit, null);
+  assert.equal(ctx.db.prepare("SELECT COUNT(*) n FROM aggregate_rss_cache").get()?.n, 0);
 });

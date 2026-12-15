@@ -257,15 +257,13 @@ export function candidateCapForKeep(keepLimit: number | null | undefined): numbe
 }
 
 // ---- 聚合 RSS（2026-12-15） ----
-// episode_limit: null = 全部；正整数 N = 混合后取最新 N 集。默认 50。
+// episode_limit: null = 全部（默认，各频道 ready 集数之和）；正整数 N = 可选上限，混合后取最新 N 集。
 
-export const DEFAULT_AGGREGATE_LIMIT = 50;
-
-/** 解析聚合集数上限：undefined -> 默认 50；null/"all" -> 全部(null)；正整数 -> N。 */
+/** 解析聚合集数上限：undefined/null/"all" -> 全部(null)；正整数 -> N。 */
 export function parseAggregateLimit(
   input: unknown,
 ): { ok: true; value: number | null } | { ok: false; error: string } {
-  if (input === undefined) return { ok: true, value: DEFAULT_AGGREGATE_LIMIT };
+  if (input === undefined) return { ok: true, value: null };
   if (input === null || input === "all") return { ok: true, value: null };
   const n = typeof input === "string" && /^\d+$/.test(input.trim())
     ? Number(input.trim())
