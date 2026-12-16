@@ -14,7 +14,7 @@
 
 Bili2Pod is a self-hosted, personal podcast tool that turns Bilibili creators, personal favorites folders, and the "Watch Later" list into separate private RSS feeds. Audio is stored as AAC files in your own Cloudflare R2 bucket. You can then subscribe to these feeds in Apple Podcasts or any other podcast app that supports RSS.
 
-Bili2Pod is designed for individual use and does not require an always-on server. GitHub Actions handles scheduled fetching, while a Cloudflare Worker handles data ingestion, RSS generation, and audio delivery. For everyday management, the recommended approach is to connect the remote MCP Server to an AI agent. You can check status, add sources, change retention limits, trigger synchronization, and create aggregate feeds using natural language—even from a phone. The web dashboard is available for initial setup and supplementary tasks such as configuring credentials and copying RSS URLs.
+Bili2Pod is designed for individual use and does not require an always-on server. GitHub Actions handles fetching (dispatched nightly at 23:30 China Standard Time by Muse; GitHub's own `schedule` trigger is not used), while a Cloudflare Worker handles data ingestion, RSS generation, and audio delivery. For everyday management, the recommended approach is to connect the remote MCP Server to an AI agent. You can check status, add sources, change retention limits, trigger synchronization, and create aggregate feeds using natural language—even from a phone. The web dashboard is available for initial setup and supplementary tasks such as configuring credentials and copying RSS URLs.
 
 > This project is not affiliated with, endorsed by, or partnered with Bilibili. Before deploying, read [Privacy & Security](#privacy--security), [Disclaimer](#disclaimer), and [License](#license).
 
@@ -24,7 +24,7 @@ Bili2Pod is designed for individual use and does not require an always-on server
 - **Multi-part video handling:** Multi-part videos from creator and favorites sources are expanded into one episode per part. Multi-part videos in Watch Later are skipped entirely: they are neither downloaded nor added to RSS. If the same video is referenced by multiple sources, its audio file is shared.
 - **Per-source episode retention:** Each source can retain the latest 10 episodes by default, all available episodes, or a custom number. Choose the limit when adding a source or change it later from its dashboard card. Episode descriptions include links to the original videos. Creator feeds are sorted by video publication time; favorites and Watch Later feeds are sorted by the time an item was added, so a newly added older video appears near the top.
 - **Liquid-glass dashboard:** A responsive interface with translucent, frosted-glass cards and pill-shaped controls, usable on desktop and mobile. Navigation has four tabs—Overview, Sources, Aggregates, and Settings (a bottom dock on mobile); aggregates have their own tab.
-- **Scheduled or manual synchronization:** GitHub Actions runs every day at 23:30 China Standard Time (UTC+8; 15:30 UTC). You can also start a run from the dashboard or the GitHub Actions page. Adding a source does not automatically trigger synchronization.
+- **Nightly or manual synchronization:** Muse dispatches a run every day at 23:30 China Standard Time (UTC+8) via the MCP `sync_all` tool; GitHub's own `schedule` trigger was removed after observed delays of many hours. You can also start a run from the dashboard or the GitHub Actions page. Adding a source does not automatically trigger synchronization. Self-hosters can call MCP `sync_all` from their own scheduler/agent, or trigger runs manually.
 - **Podcast-friendly audio delivery:** Audio is stored in R2 and served with HTTP Range support, enabling seeking and resume playback in podcast apps.
 - **Retention-aware fetching:** For a source retaining N episodes, the fetcher considers at most N+2 candidates after expanding multi-part videos. The extra 2 provide a failure buffer, and excess episodes are deleted during cleanup. Older candidates are not created as episodes or downloaded. With "all episodes" enabled, the fetcher paginates through the available list; downloads have a success quota of 150 episodes per run with round-robin fairness across sources (failures and skips do not consume the quota). Multi-part Watch Later items are always skipped, and episodes whose audio exceeds 100MB or that require charging/payment are not stored; the admin labels them as oversize or paid and they are not retried. Daily cleanup trims each source's associations to its candidate limit (except that "all episodes" sources are not trimmed by episode count; skipped multi-part Watch Later associations are still removed). Orphaned episodes and audio files with no source references are deleted.
 - **Storage lifecycle and safeguards:** Audio copies are retained for 30 days from fetch time. After expiration, the audio copy is deleted while episode metadata remains. If total R2 usage exceeds 9 GB, the oldest audio copies by fetch time are deleted—including copies less than 30 days old—until usage falls below 8.5 GB. Deleting a source also deletes episodes and audio used only by that source; files shared by other sources are retained.
@@ -36,7 +36,7 @@ Bili2Pod is designed for individual use and does not require an always-on server
 ## Architecture
 
 ```text
-GitHub Actions (scripts/fetch.mjs; scheduled daily at 23:30 or manually triggered)
+GitHub Actions (scripts/fetch.mjs; dispatched nightly at 23:30 by Muse, or manually triggered)
     |  Fetch Bilibili lists and audio (using your own login Cookie)
     v
 Cloudflare Worker ingest endpoint (ADMIN_TOKEN authentication)
@@ -60,7 +60,7 @@ Separate MCP Worker (mcp/, MCP_TOKEN authentication) <----- AI agent (desktop / 
 
 | Component | Responsibility |
 |---|---|
-| GitHub Actions | Runs `scripts/fetch.mjs` on a schedule or manually; fetches lists, downloads audio, and sends data to the Worker |
+| GitHub Actions | Runs `scripts/fetch.mjs` when dispatched by an external scheduler or manually; fetches lists, downloads audio, and sends data to the Worker |
 | Cloudflare Worker | Serves the static dashboard, management API, ingestion endpoint, RSS feeds, and audio/cover files |
 | Separate MCP Worker (`mcp/`) | Remote MCP Server and AI-agent control endpoint; internally forwards requests to the Admin API |
 | Cloudflare D1 | Stores sources, episode/audio metadata, sync records, RSS cache, and encrypted Bilibili Cookie data |
@@ -130,7 +130,7 @@ Set `PUBLIC_ORIGIN` in `wrangler.toml` to the same domain (for example, `https:/
 
 ### 4. Configure GitHub Actions synchronization
 
-The workflow is `.github/workflows/sync.yml`. It runs daily at 23:30 China Standard Time (`30 15 * * *` UTC) and also supports manual execution through `workflow_dispatch`.
+The workflow is `.github/workflows/sync.yml`. It only supports `workflow_dispatch`; there is no GitHub `schedule` trigger (observed delays reached many hours). Muse dispatches it nightly at 23:30 China Standard Time via the MCP `sync_all` tool. Self-hosters can do the same from their own scheduler/agent, or trigger it manually.
 
 After deploying to your own repository:
 
@@ -166,7 +166,7 @@ For everyday management, use the [MCP Server](#mcp-server-recommended) with an A
    - **Creator:** Enter the creator's UID or profile URL.
    - **Favorites folder:** Enter the numeric folder ID. To load and select your own folder list in the dashboard, first save your login Cookie in the dashboard's **Bilibili Cookie** section. Note that the dashboard Cookie and the GitHub Actions `BILI_COOKIE` are separate configurations. Actual fetching uses the Actions secret, so update both locations when the Cookie changes or rotates.
    - **Watch Later:** No input is required; add it directly.
-3. Synchronize. Automatic synchronization runs daily at 23:30 China Standard Time. Adding a source does not start a run, so manually trigger one for a new source or wait for the next scheduled run.
+3. Synchronize. Muse dispatches synchronization daily at 23:30 China Standard Time. Adding a source does not start a run, so manually trigger one for a new source or wait for the next nightly run.
    
    To trigger a run from the dashboard, use **Sync** or **Sync All Now**. This requires a fine-grained GitHub token saved in the dashboard's **GitHub Token (Sync Trigger)** card. Grant it access only to this repository, with **Actions: Read and write** permission. The token is encrypted in D1. If it has not been configured, the dashboard will ask you to configure it first. You can also start `bili2pod-sync` directly from the GitHub Actions page.
 4. After synchronization, select **Copy RSS** on the source card.
@@ -273,7 +273,7 @@ An agent does not need to wait for a synchronization Action to finish, since a r
 - **The dashboard or RSS cannot be opened from mainland China:** Make sure a custom domain is bound to the Worker and access it through that domain instead of the `workers.dev` address.
 - **Apple Podcasts cannot add the feed or does not refresh:** Check that the RSS URL is complete, its token has not been regenerated, and the latest synchronization succeeded. The number of episodes in the feed follows the source's retention setting; older episodes disappearing can be expected.
 - **An episode cannot be played:** Its audio may have been deleted after 30 days, or the previous sync may not have stored it successfully. Check the episode status in the dashboard. A later synchronization may fetch it again.
-- **New episodes are not being stored:** Check R2 usage and synchronization logs for storage eviction or HTTP 507 errors. Also check whether the episode is outside the source's retention limit plus the 2-candidate buffer, or labeled oversize (>100MB) / paid, which are intentionally not stored. "All episodes" has no candidate-count limit; each run has a success quota of 150 downloads. Confirm that you have manually triggered synchronization or are waiting for the daily 23:30 run.
+- **New episodes are not being stored:** Check R2 usage and synchronization logs for storage eviction or HTTP 507 errors. Also check whether the episode is outside the source's retention limit plus the 2-candidate buffer, or labeled oversize (>100MB) / paid, which are intentionally not stored. "All episodes" has no candidate-count limit; each run has a success quota of 150 downloads. Confirm that you have manually triggered synchronization or are waiting for the nightly 23:30 dispatch.
 
 ## Development & Testing
 
